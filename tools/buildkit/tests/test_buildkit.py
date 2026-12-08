@@ -19,6 +19,7 @@ from buildkit.fm import (
     process_frontmatter,
     split_document,
 )
+from buildkit.manifests import write_copilot_plugin_manifest
 from buildkit.toolmap import parse_entry, resolve_model_tier, split_tool_list, translate_tools
 from buildkit.render import make_environment, render_text
 from buildkit.native import NATIVE_TARGETS, compile_native, go_version, install_native
@@ -242,6 +243,32 @@ def test_release_snapshot_comparison_detects_mode_only_changes(tmp_path):
 @pytest.fixture(scope="module")
 def cfg():
     return load_config(REPO_ROOT)
+
+
+def test_copilot_mcp_renders_plugin_schema_and_transports(tmp_path, cfg):
+    servers = {
+        "remote": {
+            "type": "http",
+            "url": "https://example.com/mcp",
+            "headers": {"X-Example": "value"},
+        },
+        "local": {"type": "stdio", "command": "server"},
+    }
+    plugin = PluginConfig(tmp_path, {**cfg.plugins[0].meta, "mcp": servers})
+    write_copilot_plugin_manifest(tmp_path, plugin)
+
+    assert json.loads((tmp_path / "mcp.json").read_text()) == {
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+        "mcpServers": {
+            "remote": {
+                "type": "streamable-http",
+                "url": "https://example.com/mcp",
+                "headers": {"X-Example": "value"},
+            },
+            "local": {"type": "stdio", "command": "server"},
+        },
+    }
+    assert plugin.mcp["remote"]["type"] == "http"
 
 
 class TestParsing:
