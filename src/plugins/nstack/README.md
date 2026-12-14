@@ -51,14 +51,14 @@ Babysit can check or watch CI/reviews and execute covering-approved fixes. Obser
 
 The copied playbooks use standard-library Python translations of pstack's orchestration, PR-watch and plan-checking helpers, plus its unchanged Bash worktree audit. The three Python tools require no pip packages, Bun, Node.js or npm bootstrap. Orchestration keeps pstack's TSV/Markdown/JSON store and PID lock, not a separate SQLite accounting framework. Explicitly assigned program coordinators may launch child coordinators using inherited scope and existing configured roles. Playbook copies retain upstream content except for the operator-approved substitutions below.
 
-Each bundled script has one usage reference under its owning skill. Read it before running the helper; playbooks retain when to run it and the required authority.
+Each bundled helper has one usage reference under its owning skill. Read the installed reference before running the helper; playbooks retain when to run it and the required authority.
 
-| Script | Usage reference |
+| Helper | Usage reference |
 | --- | --- |
 | `check_plan.py` | [Plan checker](skills/nstack-flow/references/check-plan.md) |
 | `orch/orch.py` | [Orchestration bookkeeping](skills/nstack-flow/references/orch.md) |
 | `watch-pr/watch_pr.py` | [GitHub PR watcher](skills/nstack-flow/references/watch-pr.md) |
-| `reply_thread.py` | [GitHub comments and thread replies](skills/nstack-flow/references/reply-thread.md) |
+| `bin/nstack reply-thread` | [GitHub comments and thread replies](skills/nstack-flow/references/reply-thread.md) |
 | `fetch_nstack_trunk.py` | [Fetching bundled files from trunk](skills/nstack-flow/references/fetch-nstack-trunk.md) |
 | `publish_draft.py` | [GitHub draft publisher](skills/nstack-flow/references/publish-draft.md) |
 | `worktree-audit.sh` | [Worktree audit](skills/nstack-flow/references/worktree-audit.md) |

@@ -1,47 +1,20 @@
 """Local CLI contract tests. Every subprocess gh is a temporary fake on PATH."""
 
-import importlib.util
 import json
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 from paths import ROOT
 
-SOURCE = (
-    ROOT
-    / "src/plugins/nstack/skills/nstack-flow/scripts/reply_thread.py"
-)
+from .native_preview import native_plugin_dir
+
+pytestmark = pytest.mark.native_compiler
 BODY = 'Tack, räven 🦊.\r\n  Keep "quotes", `code`, $(touch NEVER), and ; echo no.\r\n'
 FORMATTED = '🤖 Automated post by `nstack`.\n\n' + BODY
 PUBLIC_PR = "https://api.github.com/repos/acme/widgets/pulls/48"
-
-FAKE_GH = r'''
-import json
-import os
-import sys
-from pathlib import Path
-
-log = Path(os.environ["REPLY_CALLS"])
-calls = log.read_text().splitlines() if log.exists() else []
-stdin = sys.stdin.read()
-with log.open("a") as output:
-    output.write(json.dumps({
-        "argv": sys.argv[1:], "stdin": stdin, "cwd": os.getcwd(),
-        "env_probe": os.environ.get("REPLY_ENV_PROBE"),
-        "gh_host": os.environ.get("GH_HOST"),
-    }) + "\n")
-step = json.loads(Path(os.environ["REPLY_PLAN"]).read_text())[len(calls)]
-response = step.get("json")
-if step.get("echo_body"):
-    response["body"] = json.loads(stdin)["body"]
-sys.stdout.write(step["stdout"] if "stdout" in step else json.dumps(response))
-sys.stderr.write(step.get("stderr", ""))
-sys.exit(step.get("returncode", 0))
-'''
 
 
 def _steps(canonical=PUBLIC_PR, html_url="https://github.com/acme/widgets/pull/48#discussion_r456"):
@@ -71,26 +44,36 @@ def _top_level_steps(issue_url="https://git.corp/api/v3/repos/acme/widgets/issue
     ]
 
 
+@pytest.fixture(scope="session")
+def fake_gh(tmp_path_factory):
+    dest = tmp_path_factory.mktemp("reply-gh") / "gh"
+    subprocess.run(
+        ["go", "build", "-buildvcs=false", "-o", str(dest), str(Path(__file__).parent / "fixtures/reply-gh/main.go")],
+        cwd=ROOT / "src/plugins/nstack/runtime", check=True,
+        env={"PATH": os.environ["PATH"], "HOME": str(dest.parent), "GOENV": "off",
+             "GOTOOLCHAIN": "local", "GOWORK": "off", "GOPROXY": "off", "CGO_ENABLED": "0"},
+    )
+    return dest
+
+
 @pytest.fixture
-def cli(tmp_path):
-    script = tmp_path / "reply_thread.py"
-    shutil.copyfile(SOURCE, script)
+def cli(tmp_path, fake_gh):
+    launcher = native_plugin_dir("copilot") / "bin/nstack"
     binary_dir = tmp_path / "bin"
     binary_dir.mkdir()
-    fake = binary_dir / "gh"
-    fake.write_text(f"#!{sys.executable}\n" + FAKE_GH, encoding="utf-8")
-    fake.chmod(0o755)
+    (binary_dir / "uname").symlink_to(shutil.which("uname"))
+    (binary_dir / "gh").symlink_to(fake_gh)
     body = tmp_path / "reply.md"
     body.write_bytes(BODY.encode("utf-8"))
     plan = tmp_path / "plan.json"
     calls = tmp_path / "calls.jsonl"
-    env = os.environ.copy()
-    env.pop("GH_HOST", None)
-    env.update(
-        PATH=str(binary_dir), REPLY_PLAN=str(plan), REPLY_CALLS=str(calls),
-        REPLY_ENV_PROBE="inherited-without-auth-inspection",
-    )
-    return {"script": script, "body": body, "plan": plan, "calls": calls, "env": env, "cwd": tmp_path}
+    env = {
+        "PATH": str(binary_dir), "HOME": str(tmp_path), "NSTACK_HOME": str(tmp_path / ".nstack"),
+        "REPLY_PLAN": str(plan), "REPLY_CALLS": str(calls),
+        "REPLY_ENV_PROBE": "inherited-without-auth-inspection",
+    }
+    return {"command": [str(launcher), "reply-thread"], "body": body, "plan": plan,
+            "calls": calls, "env": env, "cwd": tmp_path}
 
 
 def _run(cli, steps=None, *, hostname=None, gh_host=None, extra=(), selector=("--comment-id", "123")):
@@ -99,7 +82,7 @@ def _run(cli, steps=None, *, hostname=None, gh_host=None, extra=(), selector=("-
     if gh_host is not None:
         env["GH_HOST"] = gh_host
     argv = [
-        sys.executable, "-I", "-S", "-B", str(cli["script"]),
+        *cli["command"],
         "--repo", "acme/widgets", "--pr", "48", *selector,
         "--body-file", str(cli["body"]),
     ]
@@ -116,7 +99,7 @@ def _run(cli, steps=None, *, hostname=None, gh_host=None, extra=(), selector=("-
 
 def _raw_run(cli, args):
     return subprocess.run(
-        [sys.executable, "-I", "-S", "-B", str(cli["script"]), *args],
+        [*cli["command"], *args],
         cwd=cli["cwd"], env=cli["env"], capture_output=True, text=True, timeout=10,
     )
 
@@ -127,14 +110,17 @@ def _calls(cli):
     return [json.loads(line) for line in cli["calls"].read_text().splitlines()]
 
 
-@pytest.fixture
-def helper(cli, monkeypatch):
-    spec = importlib.util.spec_from_file_location("reply_thread_under_test", cli["script"])
-    module = importlib.util.module_from_spec(spec)
-    monkeypatch.setitem(sys.modules, spec.name, module)
-    spec.loader.exec_module(module)
-    monkeypatch.setenv("PATH", cli["env"]["PATH"])
-    return module
+def test_installed_reply_matches_python_trace(cli):
+    oracle = json.loads((Path(__file__).parent / "fixtures/python/reply/root.json").read_text())
+    canonical = "https://example.invalid/api/v3/repos/acme/widgets/pulls/48"
+    url = "https://example.invalid/acme/widgets/pull/48#discussion_r456"
+    cli["plan"].write_text(json.dumps(_steps(canonical, url)))
+    process = _raw_run(cli, ["--hostname", "example.invalid", "--repo", "acme/widgets", "--pr", "48",
+                             "--comment-id", "123", "--body-file", str(cli["body"])])
+    assert (process.returncode, process.stderr, process.stdout) == (0, "", oracle["stdout"])
+    calls = _calls(cli)
+    assert [c["argv"] for c in calls] == oracle["argv"]
+    assert [c["stdin"] for c in calls] == oracle["stdin"]
 
 
 @pytest.mark.parametrize(
@@ -180,19 +166,6 @@ def test_isolated_cli_pins_host_and_preserves_exact_body(
     assert not (cli["cwd"] / "NEVER").exists()
 
 
-def test_hostname_validation_allows_private_names_and_port_boundaries(helper):
-    for hostname in ["git", "localhost:1", "git.corp:65535", "GHE-1.internal:443", "127.0.0.1:8080"]:
-        assert helper.validate_hostname(hostname) == hostname
-    for hostname in [
-        "", "--help", "-git.corp", "https://git.corp", "git.corp/api/v3", "u@git.corp",
-        "git.corp?q=x", "git.corp#part", "git corp", "git.corp\n", "git.\x00corp",
-        "git..corp", "git-.corp", "git.corp:", "git.corp:abc", "git.corp:0",
-        "git.corp:65536", "git.corp:-1", "git.corp:1:2",
-    ]:
-        with pytest.raises(ValueError):
-            helper.validate_hostname(hostname)
-
-
 @pytest.mark.parametrize("hostname,gh_host", [("", "good.internal"), (None, ""), ("bad/host", None)])
 def test_invalid_selected_host_never_calls_gh(cli, hostname, gh_host):
     code, result = _run(cli, hostname=hostname, gh_host=gh_host)
@@ -203,32 +176,15 @@ def test_invalid_selected_host_never_calls_gh(cli, hostname, gh_host):
     assert _calls(cli) == []
 
 
-def test_attribution_replaces_only_own_exact_leading_banners(helper):
-    old = "🤖 Automated post by `nstack`, model `observed-old`.\r\n\r\n"
-    stacked = "🤖 Automated post by `nstack`.\n\n" + old + BODY
-    expected = "🤖 Automated post by `nstack`, model `observed-now`.\n\n" + BODY
-    assert helper.attributed_body(stacked, "observed-now") == expected
-    assert helper.attributed_body(expected, "observed-now") == expected
-    assert helper.attributed_body(expected) == FORMATTED
-    human = "🤖 Automated post by `a-person`.\n\n" + BODY
-    assert helper.attributed_body(human) == "🤖 Automated post by `nstack`.\n\n" + human
-    not_exact = "🤖 Automated post by `nstack`.\nNo blank separator.\n"
-    assert helper.attributed_body(not_exact) == "🤖 Automated post by `nstack`.\n\n" + not_exact
-    for text in ["", " \r\n\t", "🤖 Automated post by `nstack`.", old + " \r\n"]:
-        with pytest.raises(ValueError, match="nonblank prose"):
-            helper.attributed_body(text)
-    for model in ["", " ", "bad`model", "a\nb", "a\rb", "a\tb", "a\x00b", "a\u2028b", "a\u202eb"]:
-        with pytest.raises(ValueError, match="Model"):
-            helper.attributed_body(BODY, model)
-
-
 def test_cli_accepts_caller_supplied_model_without_looking_it_up(cli):
-    cli["body"].write_bytes(("🤖 Automated post by `nstack`.\n\n" + BODY).encode("utf-8"))
+    original = ("🤖 Automated post by `nstack`, model `old`.\r\n\r\n" + BODY).encode()
+    cli["body"].write_bytes(original)
     code, result = _run(cli, extra=["--model", "actually-observed"])
     assert (code, result["outcome"]) == (0, "posted")
     assert json.loads(_calls(cli)[2]["stdin"])["body"] == (
         "🤖 Automated post by `nstack`, model `actually-observed`.\n\n" + BODY
     )
+    assert cli["body"].read_bytes() == original
 
 
 def test_top_level_enterprise_flow_uses_canonical_issue_url_and_exact_body(cli):
@@ -406,53 +362,30 @@ def test_mismatched_receipt_is_uncertain_and_keeps_diagnostics(cli, patch):
     assert "Inspect the thread" in result["error"]["repair"]
 
 
-@pytest.mark.parametrize(
-    "failure_call,failure,expected",
-    [(1, "timeout", "not_attempted"), (3, "timeout", "uncertain"), (3, "missing", "not_attempted")],
-)
-def test_process_failure_classification_uses_actual_mutation_phase(
-    cli, helper, monkeypatch, capsys, failure_call, failure, expected,
-):
-    calls = []
+def test_missing_gh_before_post_is_not_attempted(cli):
+    steps = _steps()
+    steps[1]["remove_gh"] = True
+    code, result = _run(cli, steps)
+    assert (code, result["outcome"], result["error"]["code"]) == (1, "not_attempted", "gh_launch_failed")
+    assert [call["argv"][4] for call in _calls(cli)] == ["GET", "GET"]
 
-    class Process:
-        returncode = 0
 
-        def __init__(self, argv, **kwargs):
-            self.index = len(calls)
-            calls.append(argv)
-            if self.index + 1 == failure_call and failure == "missing":
-                raise FileNotFoundError("gh disappeared before launch")
-            self.killed = False
+def test_lost_write_redacts_body_and_does_not_retry(cli):
+    marker = 'private-🦊-"quoted"'
+    cli["body"].write_bytes(("First paragraph.\r\n  " + marker + "\r\n").encode())
+    steps = _steps()
+    steps[2] = {"returncode": 1, "stdout": json.dumps({"body": marker + " (partial receipt)"}),
+                "stderr": "dropped response to: " + marker}
+    code, result = _run(cli, steps)
+    assert (code, result["outcome"], result["error"]["code"]) == (1, "uncertain", "gh_failed")
+    assert "private-" not in json.dumps(result)
+    assert [call["argv"][4] for call in _calls(cli)] == ["GET", "GET", "POST"]
 
-        def __enter__(self):
-            return self
 
-        def __exit__(self, *args):
-            return False
-
-        def communicate(self, payload=None, timeout=None):
-            if self.index + 1 == failure_call:
-                if not self.killed:
-                    raise subprocess.TimeoutExpired(calls[-1], timeout, b"partial out", b"partial err")
-                return b"partial out", b"partial err"
-            return json.dumps(_steps()[self.index]["json"]).encode(), b""
-
-        def kill(self):
-            self.killed = True
-            self.returncode = -9
-
-    monkeypatch.setattr(helper.subprocess, "Popen", Process)
-    code = helper.main([
-        "--hostname", "git.internal", "--repo", "acme/widgets", "--pr", "48",
-        "--comment-id", "123", "--body-file", str(cli["body"]),
-    ])
-    result = json.loads(capsys.readouterr().out)
-    assert (code, result["outcome"], result["error"]["code"]) == (
-        1, expected, "gh_timeout" if failure == "timeout" else "gh_launch_failed",
-    )
-    if failure == "timeout":
-        assert (result["error"]["stdout"], result["error"]["stderr"]) == ("partial out", "partial err")
-    assert len(calls) == failure_call
-    assert sum("POST" in argv for argv in calls) == (1 if failure_call == 3 else 0)
-    assert all(argv[2:4] == ["--hostname", "git.internal"] for argv in calls)
+def test_receipt_must_not_lossily_decode_to_the_submitted_body(cli):
+    cli["body"].write_text("\ufffd")
+    steps = _steps()
+    steps[2] = {"stdout": json.dumps({**steps[2]["json"], "body": "🤖 Automated post by `nstack`.\n\n\ud800"})}
+    code, result = _run(cli, steps)
+    assert (code, result["outcome"]) == (1, "uncertain")
+    assert [call["argv"][4] for call in _calls(cli)] == ["GET", "GET", "POST"]
