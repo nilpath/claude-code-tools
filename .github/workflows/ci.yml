@@ -113,13 +113,4 @@ jobs:
         run: make test-static VENV="$RUNNER_TEMP/nilpath-ci"
       - name: Validate exact unrelated release without Go
         if: needs.pr-title.outputs.no-go-release == 'true'
-        run: |
-          make check VENV="$RUNNER_TEMP/nilpath-ci"
-          "$RUNNER_TEMP/nilpath-ci/bin/python" -c '
-          from pathlib import Path
-          from tempfile import TemporaryDirectory
-          from buildkit.build import build
-          with TemporaryDirectory(prefix="nilpath-no-go-ci-") as directory:
-              result = build(Path.cwd(), out_root=Path(directory), native=set())
-              print(f"Rendered {len(result.written)} non-native files for an exact unrelated release.")
-          '
+        run: make test-static-no-go VENV="$RUNNER_TEMP/nilpath-ci"

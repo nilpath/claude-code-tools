@@ -245,8 +245,14 @@ reads only the selected module's pin from the protected base as Git data.
 provisions the fixture's compiler for packaging tests. Only successful protected
 `--check` validation can emit the `no-go-release` job output. It does so only for
 a plugin other than nstack with no runtime module in the protected base.
-That exact unrelated release runs source validation and a full non-native
-temporary render without Go. Ordinary changes, nstack releases, native releases,
+That exact unrelated release runs `make test-static-no-go` without Go. It validates
+sources and runs the static suite except cases marked `native_compiler`, which
+invoke Go to compile or inspect a native fixture. This target sets the test-only
+`NILPATH_TEST_NO_GO=1` mode so its preview excludes compilation, including when
+nstack has a pending runtime. Ordinary previews retain native opt-ins.
+Compiler-free native checks, including missing-compiler, version-mismatch, and
+selector failures, remain selected.
+Ordinary changes, nstack releases, native releases,
 missing classifications, failed validation, push events, and manual workflow
 runs keep the complete static suite and compiler provisioning. A release-shaped
 branch name alone never reduces checks.

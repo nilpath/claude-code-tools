@@ -21,7 +21,7 @@ from buildkit.fm import (
 )
 from buildkit.toolmap import parse_entry, resolve_model_tier, split_tool_list, translate_tools
 from buildkit.render import make_environment, render_text
-from buildkit.native import compile_native, go_version
+from buildkit.native import NATIVE_TARGETS, compile_native, go_version, install_native
 from buildkit.ownership import snapshot
 from native_fixture import add_runtime
 
@@ -31,7 +31,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 @pytest.fixture(scope="module")
 def native_trees(tmp_path_factory):
     root = tmp_path_factory.mktemp("native source with spaces")
-    shutil.copytree(REPO_ROOT / "src", root / "src")
+    shutil.copytree(REPO_ROOT / "src", root / "src", ignore=shutil.ignore_patterns("runtime"))
     add_runtime(root, "nstack")
     first, second = root / "first install", root / "independent install"
     independent = root / "independent source"
@@ -53,6 +53,7 @@ def native_trees(tmp_path_factory):
     return root, first, second
 
 
+@pytest.mark.native_compiler
 def test_native_cold_builds_match_exact_trees_and_modes(native_trees):
     _, first, second = native_trees
     assert snapshot(first) == snapshot(second)
@@ -80,6 +81,7 @@ def native_environment(tmp_path):
             "NSTACK_HOME": str(tmp_path / "nstack home")}
 
 
+@pytest.mark.native_compiler
 def test_native_selector_uses_its_own_install_without_toolchains(native_trees, tmp_path):
     _, first, second = native_trees
     environment = native_environment(tmp_path)
@@ -99,6 +101,7 @@ def test_native_selector_uses_its_own_install_without_toolchains(native_trees, t
             assert process.stderr == ""
 
 
+@pytest.mark.native_compiler
 def test_native_selector_preserves_streams_and_exit(native_trees, tmp_path):
     _, first, _ = native_trees
     launcher = first / "dist/copilot/plugins/nstack/bin/nstack"
@@ -110,10 +113,10 @@ def test_native_selector_preserves_streams_and_exit(native_trees, tmp_path):
 
 
 @pytest.mark.parametrize("failure", ["missing", "mode", "unsupported"])
-def test_native_selector_fails_locally(native_trees, tmp_path, failure):
-    _, first, _ = native_trees
-    installation = tmp_path / "installation"
-    shutil.copytree(first / "dist/claude/plugins/nstack/bin", installation)
+def test_native_selector_fails_locally(tmp_path, failure):
+    plugin = tmp_path / "installation"
+    install_native({target: b"must not execute\n" for target in NATIVE_TARGETS}, plugin)
+    installation = plugin / "bin"
     environment = native_environment(tmp_path)
     system = platform.system().lower()
     machine = {"aarch64": "arm64", "x86_64": "amd64"}.get(platform.machine(), platform.machine())
@@ -137,7 +140,7 @@ def test_native_selector_fails_locally(native_trees, tmp_path, failure):
 
 
 def test_native_selection_keeps_registry_entries_without_go(tmp_path, monkeypatch):
-    shutil.copytree(REPO_ROOT / "src", tmp_path / "src")
+    shutil.copytree(REPO_ROOT / "src", tmp_path / "src", ignore=shutil.ignore_patterns("runtime"))
     add_runtime(tmp_path, "nstack")
     monkeypatch.setenv("PATH", str(tmp_path / "no tools"))
     output = tmp_path / "output"
@@ -149,7 +152,7 @@ def test_native_selection_keeps_registry_entries_without_go(tmp_path, monkeypatc
 
 
 def test_native_compiles_only_once_for_all_harnesses(tmp_path, monkeypatch):
-    shutil.copytree(REPO_ROOT / "src", tmp_path / "src")
+    shutil.copytree(REPO_ROOT / "src", tmp_path / "src", ignore=shutil.ignore_patterns("runtime"))
     runtime = add_runtime(tmp_path, "nstack")
     calls = []
 
@@ -174,11 +177,20 @@ def test_native_pin_requires_exact_patch(directive):
         go_version(f"module example.test/fixture\n{directive}\n")
 
 
-def test_native_rejects_compiler_mismatch(tmp_path):
+def test_native_rejects_compiler_mismatch(tmp_path, monkeypatch):
     runtime = add_runtime(tmp_path, "nstack")
     module = runtime / "go.mod"
     module.write_text(module.read_text().replace(go_version(module.read_text()), "1.1.1"))
-    with pytest.raises(ValueError, match="requires go1.1.1"):
+    tools = tmp_path / "version responder"
+    tools.mkdir()
+    compiler = tools / "go"
+    compiler.write_text(
+        '#!/bin/sh\n[ "$1" = env ] && [ "$2" = GOVERSION ] || exit 99\n'
+        'printf "go1.2.3\\n"\n'
+    )
+    compiler.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tools))
+    with pytest.raises(ValueError, match="requires go1.1.1, found go1.2.3"):
         compile_native(runtime, {})
 
 
@@ -190,6 +202,7 @@ def test_native_requires_compiler_without_download(tmp_path, monkeypatch):
         compile_native(runtime, {})
 
 
+@pytest.mark.native_compiler
 def test_native_rejects_nonstandard_dependency(tmp_path):
     runtime = add_runtime(tmp_path, "nstack")
     external = tmp_path / "external"
@@ -207,6 +220,7 @@ def test_native_rejects_nonstandard_dependency(tmp_path):
         compile_native(runtime, {})
 
 
+@pytest.mark.native_compiler
 def test_native_rejects_library_instead_of_executable(tmp_path):
     runtime = add_runtime(tmp_path, "nstack")
     (runtime / "cmd/nstack/main.go").write_text("package library\nfunc Example() {}\n")
@@ -215,7 +229,7 @@ def test_native_rejects_library_instead_of_executable(tmp_path):
 
 
 def test_release_snapshot_comparison_detects_mode_only_changes(tmp_path):
-    shutil.copytree(REPO_ROOT / "src", tmp_path / "src")
+    shutil.copytree(REPO_ROOT / "src", tmp_path / "src", ignore=shutil.ignore_patterns("runtime"))
     build(tmp_path)
     assert check(tmp_path) == []
     path = "dist/claude/plugins/git-tools/skills/git-commits/SKILL.md"
@@ -375,7 +389,7 @@ class TestSkillPermissionRendering:
         ]
 
     def test_normal_build_retains_runtime_gates_and_agent_aliases(self, tmp_path):
-        result = build(REPO_ROOT, out_root=tmp_path)
+        result = build(REPO_ROOT, out_root=tmp_path, native=set())
         for path in result.written:
             if path.name == "SKILL.md" and "copilot" in path.parts:
                 data, _ = split_document(path.read_text())
@@ -743,7 +757,7 @@ class TestEmptyPluginTrees:
         skill.write_text(
             skill.read_text().replace("targets: [claude, copilot, codex]", "targets: [claude]")
         )
-        build(tmp_path)
+        build(tmp_path, native=set())
         assert (tmp_path / "dist/claude/plugins/authoring-tools/skills").is_dir()
         assert not (tmp_path / "dist/copilot/plugins/authoring-tools").exists()
         assert not (tmp_path / "dist/codex/plugins/authoring-tools").exists()

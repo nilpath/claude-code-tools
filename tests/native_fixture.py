@@ -1,5 +1,3 @@
-"""Disposable native source used only by packaging and release tests."""
-
 from pathlib import Path
 import shutil
 
