@@ -173,7 +173,7 @@ def render_release(work, base_sha, release):
     changelog.write_bytes(old[:offset] + section + old[offset:])
     with tempfile.TemporaryDirectory(prefix="nilpath-render-") as directory:
         output = Path(directory)
-        build(work, out_root=output)
+        build(work, out_root=output, native={release.plugin})
         for client in CLIENTS:
             relative = f"dist/{client}/plugins/{release.plugin}"
             target = work / relative
@@ -249,11 +249,31 @@ def main():
     parser.add_argument("--head-ref")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--pr", type=int)
+    parser.add_argument("--native-go-version", action="store_true",
+                        help="Print the selected runtime's protected-base compiler pin, if any")
+    parser.add_argument("--github-output", type=Path,
+                        help="After --check succeeds, append eligible no-Go classification to this file")
     args = parser.parse_args()
     try:
+        require(args.github_output is None or (args.check and not args.native_go_version),
+                "--github-output requires exact --check")
+        if args.native_go_version:
+            release = release_request(ROOT, args.base_sha, args.head_sha)
+            require(args.head_ref is None or args.head_ref == release.branch, "Invalid release branch")
+            module = f"src/plugins/{release.plugin}/runtime/go.mod"
+            if git(ROOT, "ls-tree", args.base_sha, "--", module):
+                sys.path.insert(0, str(ROOT / "tools/buildkit/src"))
+                from buildkit.native import go_version
+                print(go_version(blob(ROOT, args.base_sha, module).decode()))
+            return
         release = prepare_release(args.base_sha, args.head_sha, args.check, pr_number=args.pr, head_ref=args.head_ref)
+        if args.github_output is not None and release.plugin != "nstack":
+            module = f"src/plugins/{release.plugin}/runtime/go.mod"
+            if not git(ROOT, "ls-tree", args.base_sha, "--", module):
+                with args.github_output.open("a") as output:
+                    output.write("no-go-release=true\n")
         print(f"Validated {release.tag}" if args.check else f"Prepared {release.tag}. Approve workflows to run if GitHub requires it.")
-    except (ReleaseError, OSError) as exc:
+    except (ReleaseError, OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
 
 

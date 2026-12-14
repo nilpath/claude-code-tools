@@ -2,7 +2,11 @@
 
 from copy import deepcopy
 from pathlib import Path
+import json
+import os
+import platform
 import shutil
+import subprocess
 
 import pytest
 
@@ -17,8 +21,197 @@ from buildkit.fm import (
 )
 from buildkit.toolmap import parse_entry, resolve_model_tier, split_tool_list, translate_tools
 from buildkit.render import make_environment, render_text
+from buildkit.native import compile_native, go_version
+from buildkit.ownership import snapshot
+from native_fixture import add_runtime
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+@pytest.fixture(scope="module")
+def native_trees(tmp_path_factory):
+    root = tmp_path_factory.mktemp("native source with spaces")
+    shutil.copytree(REPO_ROOT / "src", root / "src")
+    add_runtime(root, "nstack")
+    first, second = root / "first install", root / "independent install"
+    independent = root / "independent source"
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "src"], check=True)
+    subprocess.run(["git", "-C", str(root), "-c", "user.name=Fixture",
+                    "-c", "user.email=fixture@example.test",
+                    "commit", "-qm", "Protected native fixture"], check=True)
+    subprocess.run(["git", "-C", str(root), "worktree", "add", "-q", "--detach",
+                    str(independent), "HEAD"], check=True)
+    try:
+        with pytest.MonkeyPatch.context() as monkeypatch:
+            monkeypatch.setattr(os, "defpath", str(root / "no OS tools"))
+            build(root, out_root=first)
+            build(independent, out_root=second)
+    finally:
+        subprocess.run(["git", "-C", str(root), "worktree", "remove", "--force",
+                        str(independent)], check=True)
+    return root, first, second
+
+
+def test_native_cold_builds_match_exact_trees_and_modes(native_trees):
+    _, first, second = native_trees
+    assert snapshot(first) == snapshot(second)
+    expected = {
+        "nstack", "nstack-darwin-arm64", "nstack-darwin-amd64",
+        "nstack-linux-arm64", "nstack-linux-amd64",
+    }
+    for client in ("claude", "copilot", "codex"):
+        plugin = first / f"dist/{client}/plugins/nstack"
+        assert {p.name for p in (plugin / "bin").iterdir()} == expected
+        assert not (plugin / "runtime").exists()
+        for name in expected:
+            path = plugin / "bin" / name
+            assert path.is_file() and not path.is_symlink()
+            assert path.stat().st_mode & 0o777 == 0o755
+            assert path.read_bytes() == (first / "dist/claude/plugins/nstack/bin" / name).read_bytes()
+
+
+def native_environment(tmp_path):
+    tools = tmp_path / "os tools"
+    tools.mkdir()
+    (tools / "uname").write_text(f'#!/bin/sh\nexec "{shutil.which("uname")}" "$@"\n')
+    (tools / "uname").chmod(0o755)
+    return {"PATH": str(tools), "HOME": str(tmp_path / "home"),
+            "NSTACK_HOME": str(tmp_path / "nstack home")}
+
+
+def test_native_selector_uses_its_own_install_without_toolchains(native_trees, tmp_path):
+    _, first, second = native_trees
+    environment = native_environment(tmp_path)
+    for tree in (first, second):
+        for client in ("claude", "copilot", "codex"):
+            launcher = tree / f"dist/{client}/plugins/nstack/bin/nstack"
+            process = subprocess.run([str(launcher), "value with spaces", "ø", "--"],
+                                     cwd=tmp_path, env=environment, capture_output=True, text=True)
+            assert process.returncode == 0, process.stderr
+            receipt = json.loads(process.stdout)
+            assert Path(receipt["Executable"]).parent == launcher.parent
+            assert receipt["Args"] == ["value with spaces", "ø", "--"]
+            assert receipt["Schedules"] == [
+                "/loop 1h", "native recurring automation every 1h",
+                "native recurring automation every 1h",
+            ]
+            assert process.stderr == ""
+
+
+def test_native_selector_preserves_streams_and_exit(native_trees, tmp_path):
+    _, first, _ = native_trees
+    launcher = first / "dist/copilot/plugins/nstack/bin/nstack"
+    process = subprocess.run([str(launcher), "streams"], input=b"raw stdin\x00\n",
+                             cwd=tmp_path, env=native_environment(tmp_path), capture_output=True)
+    assert process.returncode == 23
+    assert process.stdout == b"raw stdin\x00\n"
+    assert process.stderr == b"fixture stderr\n"
+
+
+@pytest.mark.parametrize("failure", ["missing", "mode", "unsupported"])
+def test_native_selector_fails_locally(native_trees, tmp_path, failure):
+    _, first, _ = native_trees
+    installation = tmp_path / "installation"
+    shutil.copytree(first / "dist/claude/plugins/nstack/bin", installation)
+    environment = native_environment(tmp_path)
+    system = platform.system().lower()
+    machine = {"aarch64": "arm64", "x86_64": "amd64"}.get(platform.machine(), platform.machine())
+    binary = installation / f"nstack-{system}-{machine}"
+    if failure == "missing":
+        binary.unlink()
+    elif failure == "mode":
+        binary.chmod(0o644)
+    else:
+        (Path(environment["PATH"]) / "uname").write_text(
+            '#!/bin/sh\ncase "$1" in -s) printf "Linux\\n";; *) printf "foreign\\n";; esac\n'
+        )
+    process = subprocess.run([str(installation / "nstack")], cwd=tmp_path,
+                             env=environment, capture_output=True, text=True)
+    assert process.returncode == 1
+    assert process.stdout == ""
+    if failure == "unsupported":
+        assert process.stderr == "nstack: unsupported machine foreign\n"
+    else:
+        assert process.stderr == f"nstack: missing or non-executable target {system}-{machine} at {binary}\n"
+
+
+def test_native_selection_keeps_registry_entries_without_go(tmp_path, monkeypatch):
+    shutil.copytree(REPO_ROOT / "src", tmp_path / "src")
+    add_runtime(tmp_path, "nstack")
+    monkeypatch.setenv("PATH", str(tmp_path / "no tools"))
+    output = tmp_path / "output"
+    build(tmp_path, out_root=output, native={"git-tools"})
+    assert not list(output.glob("dist/*/plugins/nstack/bin"))
+    for registry in (".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json",
+                     ".github/plugin/marketplace.json"):
+        assert "nstack" in {p["name"] for p in json.loads((output / registry).read_text())["plugins"]}
+
+
+def test_native_compiles_only_once_for_all_harnesses(tmp_path, monkeypatch):
+    shutil.copytree(REPO_ROOT / "src", tmp_path / "src")
+    runtime = add_runtime(tmp_path, "nstack")
+    calls = []
+
+    def compiler(source, schedules):
+        calls.append((source, schedules))
+        return {"linux-amd64": b"one compilation"}
+
+    monkeypatch.setattr("buildkit.build.compile_native", compiler)
+    output = tmp_path / "output"
+    build(tmp_path, out_root=output)
+    assert calls == [(runtime, {
+        "claude": "/loop 1h", "copilot": "native recurring automation every 1h",
+        "codex": "native recurring automation every 1h",
+    })]
+    for client in ("claude", "copilot", "codex"):
+        assert (output / f"dist/{client}/plugins/nstack/bin/nstack-linux-amd64").read_bytes() == b"one compilation"
+
+
+@pytest.mark.parametrize("directive", ["go 1.27", "go 1.27.1\ngo 1.27.2", "toolchain go1.27.1"])
+def test_native_pin_requires_exact_patch(directive):
+    with pytest.raises(ValueError, match="exact Go patch"):
+        go_version(f"module example.test/fixture\n{directive}\n")
+
+
+def test_native_rejects_compiler_mismatch(tmp_path):
+    runtime = add_runtime(tmp_path, "nstack")
+    module = runtime / "go.mod"
+    module.write_text(module.read_text().replace(go_version(module.read_text()), "1.1.1"))
+    with pytest.raises(ValueError, match="requires go1.1.1"):
+        compile_native(runtime, {})
+
+
+def test_native_requires_compiler_without_download(tmp_path, monkeypatch):
+    runtime = add_runtime(tmp_path, "nstack")
+    monkeypatch.setenv("PATH", str(tmp_path / "no compiler"))
+    version = go_version((runtime / "go.mod").read_text())
+    with pytest.raises(ValueError, match=f"Native build requires Go {version}"):
+        compile_native(runtime, {})
+
+
+def test_native_rejects_nonstandard_dependency(tmp_path):
+    runtime = add_runtime(tmp_path, "nstack")
+    external = tmp_path / "external"
+    external.mkdir()
+    (external / "go.mod").write_text("module example.test/external\n\ngo 1.20\n")
+    (external / "external.go").write_text("package external\n")
+    module = runtime / "go.mod"
+    module.write_text(module.read_text() + (
+        f"\nrequire example.test/external v0.0.0\nreplace example.test/external => {external}\n"
+    ))
+    (runtime / "cmd/nstack/main.go").write_text(
+        'package main\nimport _ "example.test/external"\nfunc main() {}\n'
+    )
+    with pytest.raises(ValueError, match="stdlib-only: example.test/external"):
+        compile_native(runtime, {})
+
+
+def test_native_rejects_library_instead_of_executable(tmp_path):
+    runtime = add_runtime(tmp_path, "nstack")
+    (runtime / "cmd/nstack/main.go").write_text("package library\nfunc Example() {}\n")
+    with pytest.raises(ValueError, match="requires exactly one main package"):
+        compile_native(runtime, {})
 
 
 def test_release_snapshot_comparison_detects_mode_only_changes(tmp_path):

@@ -99,8 +99,10 @@ release PR. Merge those changes separately before opening the release PR.
 The release check accepts only one version bump and its exact derived files.
 A branch name alone never permits generated-file changes.
 
-Preparation renders all sources into a temporary directory, then copies only
+Preparation renders all plugin metadata into a temporary directory, then copies only
 the selected plugin's client directories and registry entries into the PR.
+It compiles native code only for that selected plugin. An unrelated plugin's
+pending runtime does not require Go or affect promoted files.
 Other plugins' installed bytes and versions remain unchanged even if their
 sources have pending changes. Marketplace metadata is preserved.
 The changelog's heading and introduction stay at the top, followed by the new
@@ -159,3 +161,99 @@ Direct script tests use disposable Git repositories, git-cliff, and fake GitHub
 responses. These checks do not establish hosted workflow behavior. A live
 preparation, CI-approval, and tagging exercise requires a separately authorized
 release.
+
+## Verify native packaging
+
+PR1 adds packaging machinery, not a product executable or a Python replacement.
+The disposable module in `tests/fixtures/native/runtime/` declares the exact
+patch-level compiler. Install that compiler separately before running static
+tests. The adapter checks `go env GOVERSION` with automatic toolchain downloads
+disabled. No compiler is needed by a release whose selected plugin has no
+`runtime/go.mod`.
+
+From a reviewed protected checkout containing this adapter, render a disposable
+installation without touching committed `dist/` or your plugin installations:
+
+```sh
+PYTHONPATH="$PWD/tools/buildkit/src:$PWD/tests" \
+  "${VENV:-$HOME/.virtualenvs/nilpath-marketplace}/bin/python" -c '
+from pathlib import Path
+import shutil
+import tempfile
+from buildkit.build import build
+from native_fixture import add_runtime
+
+source = Path.cwd()
+root = Path(tempfile.mkdtemp(prefix="nilpath-native-proof-"))
+shutil.copytree(source / "src", root / "src")
+add_runtime(root, "nstack")
+build(root, out_root=root / "install", native={"nstack"})
+print(root)
+'
+```
+
+Keep the printed temporary root for your evidence. Each
+`install/dist/<client>/plugins/nstack/bin/nstack` runs the fixture beside it and
+prints JSON with its executable path, original arguments, and client cadence
+strings. Invoke it by absolute path from an unrelated directory. Give the
+process an isolated `HOME`, `NSTACK_HOME`, and a `PATH` that exposes only OS tools.
+The selector needs POSIX `sh` and `uname`. It never downloads, changes modes,
+searches for another installed version, or falls back to Python.
+
+The adapter compiles once per target and copies identical bytes into the Claude,
+Copilot, and Codex trees. `NATIVE_TARGETS` in
+`tools/buildkit/src/buildkit/native.py` is the only target list. It currently
+names Darwin and Linux on arm64 and amd64 as proof targets, not certified support.
+The selector normalizes OS and machine names and requires a regular executable
+beside itself. Missing files and unsupported machines fail on stderr.
+
+The source module owns its compiler pin in `runtime/go.mod`. Builds use only the
+standard library and that module's packages, with an isolated home, module cache,
+build cache, and temporary directory. They clear ambient Go configuration, flags,
+and experiments. The fixed settings include `CGO_ENABLED=0`, `GOWORK=off`,
+`GOTOOLCHAIN=local`, `GOPROXY=off`, `GOSUMDB=off`, `GOAMD64=v1`, and `GOARM64=v8.0`.
+Dependency listing also uses `-mod=readonly` and `-buildvcs=false`, so it does not
+inspect a surrounding Git worktree. Build flags add `-buildmode=exe`, `-trimpath`,
+and an empty build ID. A library package fails instead of producing an archive
+with executable permissions.
+The adapter links `main.scheduleHourlyClaude`, `main.scheduleHourlyCopilot`,
+and `main.scheduleHourlyCodex` from the harness definitions. No candidate binary,
+Makefile, compiler flag, dependency cache, or workflow artifact supplies build inputs.
+
+Run the targeted checks:
+
+```sh
+PYTHONPATH="$PWD/tools/buildkit/src:$PWD/tests" \
+  "${VENV:-$HOME/.virtualenvs/nilpath-marketplace}/bin/python" -m pytest \
+  tools/buildkit/tests/test_buildkit.py tests/test_simple_release.py -q
+```
+
+The native tests rebuild the same Git revision in an ordinary checkout and a
+linked worktree with no Git on the compiler's `PATH`. They use separate cold caches and
+compare full output snapshots, including executable modes. They execute the
+host fixture from two separate installation trees with no Python or Go on
+`PATH`. Release tests construct a candidate tree in an independent base worktree.
+Protected preparation and `--check` rebuild it again, accept that exact Git tree,
+and reject both a one-byte binary mutation and a mode-only mutation.
+Another test releases an unrelated plugin with no Go available and preserves
+previously promoted native files.
+
+Trusted workflow jobs query `tools/prepare_release.py --native-go-version` with
+the captured base and head SHAs. The command validates the release request and
+reads only the selected module's pin from the protected base as Git data.
+`actions/setup-go` runs only when that query returns a pin. Ordinary static CI
+provisions the fixture's compiler for packaging tests. Only successful protected
+`--check` validation can emit the `no-go-release` job output. It does so only for
+a plugin other than nstack with no runtime module in the protected base.
+That exact unrelated release runs source validation and a full non-native
+temporary render without Go. Ordinary changes, nstack releases, native releases,
+missing classifications, failed validation, push events, and manual workflow
+runs keep the complete static suite and compiler provisioning. A release-shaped
+branch name alone never reduces checks.
+
+Local tests do not certify another runner, client installation, or target.
+Before cutover, compare cold builds on two independent runner environments by
+bytes and Git modes. Stop if signing changes bytes. Native execution on every
+proposed target, real-client installation and permissions, quarantine or signing,
+the platform inventory, infrastructure and repository-size budgets, performance
+measurements, screenshots, and review video remain separate release gates.

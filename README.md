@@ -107,6 +107,12 @@ make check            # validate sources
 make test-static      # test a fresh temporary render
 ```
 
+Native packaging tests also need the exact Go patch declared in
+`tests/fixtures/native/runtime/go.mod`. Product plugins do not opt in until they
+contain `runtime/go.mod`. The fixture is test-only and does not change installed
+nstack commands. See [native build verification](ai_docs/release-workflow.md#verify-native-packaging)
+for an isolated render and the remaining platform gates.
+
 **`dist/` and the root registry files are release-owned.** Ordinary PRs cannot change their content, paths, or modes. To change a skill, agent, or manifest:
 
 1. Edit the source under `src/`.
