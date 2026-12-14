@@ -373,6 +373,7 @@ def test_each_helper_has_one_local_usage_reference(harness):
     helpers.extend((
         (root / "bin/nstack", "setup-nstack", '`"<helper>" config roles`'),
         (root / "bin/nstack", "nstack-flow", '/../../bin/nstack" fetch-nstack-trunk --harness'),
+        (root / "bin/nstack", "nstack-flow", '/../../bin/nstack" orch --store'),
         (root / "bin/nstack", "nstack-flow", '"<helper>" publish-draft --base'),
         (root / "bin/nstack", "nstack-flow", '/../../bin/nstack" reply-thread --hostname'),
     ))
@@ -500,7 +501,6 @@ def test_scripts_are_executable(harness):
     for path in (
         root / "skills" / "nstack-flow" / "scripts" / "fetch_nstack_trunk.py",
         root / "skills" / "nstack-flow" / "scripts" / "watch-pr" / "watch_pr.py",
-        root / "skills" / "nstack-flow" / "scripts" / "orch" / "orch.py",
         root / "skills" / "nstack-flow" / "scripts" / "worktree-audit.sh",
     ):
         assert path.is_file() and os.access(path, os.X_OK), path
@@ -512,7 +512,6 @@ def test_converted_helpers_use_only_stdlib_and_run_without_site_packages(harness
     scripts = flow / "scripts"
     cases = (
         ("check_plan.py", [], 2),
-        ("orch/orch.py", ["--help"], 0),
         ("watch-pr/watch_pr.py", ["--help"], 0),
     )
     for name, args, expected_exit in cases:
@@ -555,7 +554,7 @@ def test_converted_helpers_use_only_stdlib_and_run_without_site_packages(harness
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
-def test_generated_checker_and_store_work_without_other_runtimes(harness, tmp_path):
+def test_generated_checker_works_without_other_runtimes(harness, tmp_path):
     scripts = plugin_dir(harness) / "skills" / "nstack-flow" / "scripts"
     env = {"PATH": str(tmp_path), "HOME": str(tmp_path)}
 
@@ -577,10 +576,27 @@ def test_generated_checker_and_store_work_without_other_runtimes(harness, tmp_pa
     assert checked.stdout == expected["stdout"].replace("<PLAN>", str(plan))
     assert checked.stderr == expected["stderr"].replace("<PLAN>", str(plan))
 
+
+@pytest.mark.parametrize("harness", HARNESSES)
+@pytest.mark.native_compiler
+def test_generated_store_runs_without_interpreters(harness, tmp_path):
+    root = native_plugin_dir(harness)
+    assert not (root / "skills/nstack-flow/scripts/orch/orch.py").exists()
+    tools = tmp_path / "os tools"
+    tools.mkdir()
+    (tools / "uname").symlink_to(shutil.which("uname"))
     store = tmp_path / "store"
-    initialized = run("orch/orch.py", "--store", str(store), "init")
+
+    def run(*args):
+        return subprocess.run(
+            [root / "bin/nstack", "orch", "--store", str(store), *args],
+            cwd=tmp_path, env={"PATH": str(tools), "HOME": str(tmp_path)},
+            capture_output=True, text=True, timeout=5,
+        )
+
+    initialized = run("init")
     assert initialized.returncode == 0, initialized.stderr
-    added = run("orch/orch.py", "--store", str(store), "--json", "unit", "add", "u1", "--track", "feature")
+    added = run("--json", "unit", "add", "u1", "--track", "feature")
     assert added.returncode == 0, added.stderr
     assert json.loads(added.stdout) == {
         "id": "u1", "track": "feature", "state": "pending",
@@ -589,7 +605,7 @@ def test_generated_checker_and_store_work_without_other_runtimes(harness, tmp_pa
     assert (store / "units.tsv").read_text() == (
         "id\ttrack\tstate\tbranch\tpr\tsha\tbrief\nu1\tfeature\tpending\t\t\t\t\n"
     )
-    missing = run("orch/orch.py", "--store", str(store), "--json", "ledger", "check", "42", "abc")
+    missing = run("--json", "ledger", "check", "42", "abc")
     assert missing.returncode == 2
     assert missing.stderr == ""
     assert json.loads(missing.stdout) == {"pr": "42", "sha": "abc", "verdict": "NOT-VERIFIED"}

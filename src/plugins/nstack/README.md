@@ -49,14 +49,14 @@ Babysit can check or watch CI/reviews and execute covering-approved fixes. Obser
 
 [Opening a PR](skills/nstack-flow/playbooks/opening-a-pr.md) owns publication instructions. It preserves upstream's built-in PR-tool preference; the existing draft publisher is used only for the GitHub CLI publication path. No separate delivery guide or duplicate PR-body format is maintained.
 
-The copied playbooks use standard-library Python translations of pstack's orchestration, PR-watch and plan-checking helpers, plus its unchanged Bash worktree audit. The three Python tools require no pip packages, Bun, Node.js or npm bootstrap. Orchestration keeps pstack's TSV/Markdown/JSON store and PID lock, not a separate SQLite accounting framework. Explicitly assigned program coordinators may launch child coordinators using inherited scope and existing configured roles. Playbook copies retain upstream content except for the operator-approved substitutions below.
+The copied playbooks use native orchestration bookkeeping, standard-library Python translations of pstack's PR-watch and plan-checking helpers, and its unchanged Bash worktree audit. Orchestration keeps pstack's TSV/Markdown/JSON store and PID lock and needs neither Python nor Go on the user's path. Explicitly assigned program coordinators may launch child coordinators using inherited scope and existing configured roles. Playbook copies retain upstream content except for the operator-approved substitutions below.
 
 Each bundled helper has one usage reference under its owning skill. Read the installed reference before running the helper; playbooks retain when to run it and the required authority.
 
 | Helper | Usage reference |
 | --- | --- |
 | `check_plan.py` | [Plan checker](skills/nstack-flow/references/check-plan.md) |
-| `orch/orch.py` | [Orchestration bookkeeping](skills/nstack-flow/references/orch.md) |
+| `bin/nstack orch` | [Orchestration bookkeeping](skills/nstack-flow/references/orch.md) |
 | `watch-pr/watch_pr.py` | [GitHub PR watcher](skills/nstack-flow/references/watch-pr.md) |
 | `bin/nstack reply-thread` | [GitHub comments and thread replies](skills/nstack-flow/references/reply-thread.md) |
 | `bin/nstack fetch-nstack-trunk` | [Fetching bundled files from trunk](skills/nstack-flow/references/fetch-nstack-trunk.md) |
@@ -116,8 +116,8 @@ This is guidance, not an enforced pause or cancellation. It does not cancel inde
 
 ## Requirements and limits
 
-- The model hook and `setup-nstack` use a bundled executable selected by POSIX `sh` and `uname`. Neither Python nor Go is required for these commands. The six other Python helpers still require Python 3.11+.
-- The orchestration helper supports Linux and macOS only. Other platforms stop before store mutation or PID liveness checks; Python's Windows `os.kill(pid, 0)` is not a safe process probe.
+- The `bin/nstack` commands in the helper table use a bundled executable selected by POSIX `sh` and `uname`. Neither Python nor Go is required for these commands. The remaining Python helpers require Python 3.11+.
+- The orchestration helper supports Linux and macOS only. Other platforms stop before store mutation or PID liveness checks.
 - `git`, an authenticated `gh` CLI for GitHub operations, and optional `origin` for the existing orchestration forge path. The unchanged Bash worktree audit also uses `jq`, `rg`, Unix utilities and its existing platform-specific metadata probes.
 - **Codex:** trust nstack's plugin hook once with `/hooks`. Until then, nstack agents reply that the hook did not run, and delegation stops.
 - Read access to the plugin's install directory: skills and subagents read their reference files there. Interactive sessions ask for approval; non-interactive runs must pre-approve it (for example, Copilot CLI's `--add-dir`).
@@ -136,7 +136,7 @@ The Python best-practices skill is an original summary linking to the Google Pyt
 
 `nstack-help` and its prompting and recipe references are adapted from [pstack's poteto-help](https://github.com/cursor/plugins/tree/8b3326d99fd4b993cb33a24dad8af03175c642c5/pstack/skills/poteto-help) at commit `8b3326d99fd4b993cb33a24dad8af03175c642c5` (pstack 0.15.30), under the same Lauren Tan MIT License below. Wording is retained where it applies; commands, setup, public source links, and the inventory match nstack's three clients and bundled playbooks. Unsupported pstack-only workflows are not offered.
 
-The thirteen added procedures, bot-triage reference and Bash audit are copied from [poteto-mode](https://github.com/cursor/plugins/tree/8b3326d99fd4b993cb33a24dad8af03175c642c5/pstack/skills/poteto-mode) at that same pin (pstack 0.15.30, MIT copyright Lauren Tan 2026). The Python orchestration, PR-watch and plan-checking scripts translate its helpers under the same license. Copied instructions stay verbatim except for operator-approved substitutions and constraints; translated scripts use pinned behavioral fixtures, not a byte-identity claim. The one-time import audit is not a permanent CI gate. Older component provenance below remains unchanged.
+The thirteen added procedures, bot-triage reference and Bash audit are copied from [poteto-mode](https://github.com/cursor/plugins/tree/8b3326d99fd4b993cb33a24dad8af03175c642c5/pstack/skills/poteto-mode) at that same pin (pstack 0.15.30, MIT copyright Lauren Tan 2026). The orchestration, PR-watch and plan-checking commands translate its helpers under the same license. Copied instructions stay verbatim except for operator-approved substitutions and constraints; translated commands use pinned behavioral fixtures, not a byte-identity claim. The one-time import audit is not a permanent CI gate. Older component provenance below remains unchanged.
 
 nstack adapts workflows, prompts, and principles from pstack by Lauren Tan (poteto), and the deslop, control-cli, and control-ui skills from Cursor's cursor-team-kit. Both are published in [cursor/plugins](https://github.com/cursor/plugins) at commit `dbf49813a39c1a5389c5e28cb8e4c1c2379e2454` (pstack 0.15.23) under the MIT License. Most skill text is copied verbatim; nstack replaces Cursor-specific mechanics (the Task tool, model rule files, cloud workers) with its own launch tags and model hook. nstack is not affiliated with or endorsed by the pstack author or Cursor.
 
