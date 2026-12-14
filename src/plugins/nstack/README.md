@@ -49,7 +49,7 @@ Babysit can check or watch CI/reviews and execute covering-approved fixes. Obser
 
 [Opening a PR](skills/nstack-flow/playbooks/opening-a-pr.md) owns publication instructions. It preserves upstream's built-in PR-tool preference; the existing draft publisher is used only for the GitHub CLI publication path. No separate delivery guide or duplicate PR-body format is maintained.
 
-The copied playbooks use native orchestration bookkeeping, standard-library Python translations of pstack's PR-watch and plan-checking helpers, and its unchanged Bash worktree audit. Orchestration keeps pstack's TSV/Markdown/JSON store and PID lock and needs neither Python nor Go on the user's path. Explicitly assigned program coordinators may launch child coordinators using inherited scope and existing configured roles. Playbook copies retain upstream content except for the operator-approved substitutions below.
+The copied playbooks use native helpers for orchestration bookkeeping and PR watching; neither needs Python or Go on the user's path. The plan checker uses Python's standard library, and the Bash worktree audit is unchanged. Orchestration keeps pstack's TSV/Markdown/JSON store and PID lock. Explicitly assigned program coordinators may launch child coordinators using inherited scope and existing configured roles. Playbook copies retain upstream content except for the operator-approved substitutions below.
 
 Each bundled helper has one usage reference under its owning skill. Read the installed reference before running the helper; playbooks retain when to run it and the required authority.
 
@@ -57,7 +57,7 @@ Each bundled helper has one usage reference under its owning skill. Read the ins
 | --- | --- |
 | `check_plan.py` | [Plan checker](skills/nstack-flow/references/check-plan.md) |
 | `bin/nstack orch` | [Orchestration bookkeeping](skills/nstack-flow/references/orch.md) |
-| `watch-pr/watch_pr.py` | [GitHub PR watcher](skills/nstack-flow/references/watch-pr.md) |
+| `bin/nstack watch-pr` | [GitHub PR watcher](skills/nstack-flow/references/watch-pr.md) |
 | `bin/nstack reply-thread` | [GitHub comments and thread replies](skills/nstack-flow/references/reply-thread.md) |
 | `bin/nstack fetch-nstack-trunk` | [Fetching bundled files from trunk](skills/nstack-flow/references/fetch-nstack-trunk.md) |
 | `bin/nstack publish-draft` | [GitHub draft publisher](skills/nstack-flow/references/publish-draft.md) |
@@ -65,7 +65,7 @@ Each bundled helper has one usage reference under its owning skill. Read the ins
 | `log.sh` | [Decision-log writer](skills/show-me-your-work/references/log.md) |
 | `bin/nstack config` | [Model configuration and hooks](skills/setup-nstack/references/nstack-config.md) |
 
-Translated helpers retain CLI, stored-format and watcher behavior with Python help/error wording, deterministic UTF-16 count-label order and semantic JSON numeric/member formatting. Behavioral tests live in the repository's `tests/`, not the installed plugin. TypeScript-only compile-time proofs are not claimed for Python.
+Translated helpers retain CLI and stored-format behavior, deterministic UTF-16 count-label order and semantic JSON numeric/member formatting. The native watcher uses native help and system-error wording; its event schema and exit codes are unchanged. Pinned watcher fixtures live in `tests/` and are replayed by the Go tests, not shipped in the plugin.
 
 Bundled rule reads use `gh api` against this repository's `main` and the rendered tree matching the current harness. Project-code baselines still use the project's trunk. A missing rule read stops the workflow; it does not silently substitute an installed or working-copy version. These trunk rules can be newer than installed helpers.
 

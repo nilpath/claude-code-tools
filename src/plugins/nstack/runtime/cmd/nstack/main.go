@@ -9,6 +9,7 @@ import (
 	"github.com/nilpath/nilpath-marketplace/nstack/internal/orch"
 	"github.com/nilpath/nilpath-marketplace/nstack/internal/publish"
 	"github.com/nilpath/nilpath-marketplace/nstack/internal/reply"
+	"github.com/nilpath/nilpath-marketplace/nstack/internal/watchpr"
 )
 
 func main() {
@@ -24,8 +25,10 @@ func main() {
 			os.Exit(publish.Run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 		case "reply-thread":
 			os.Exit(reply.Run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+		case "watch-pr":
+			os.Exit(watchpr.Run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 		}
 	}
-	fmt.Fprintln(os.Stderr, "usage: nstack {config|fetch-nstack-trunk|orch|publish-draft|reply-thread} [arguments]")
+	fmt.Fprintln(os.Stderr, "usage: nstack {config|fetch-nstack-trunk|orch|publish-draft|reply-thread|watch-pr} [arguments]")
 	os.Exit(2)
 }

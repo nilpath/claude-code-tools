@@ -376,6 +376,7 @@ def test_each_helper_has_one_local_usage_reference(harness):
         (root / "bin/nstack", "nstack-flow", '/../../bin/nstack" orch --store'),
         (root / "bin/nstack", "nstack-flow", '"<helper>" publish-draft --base'),
         (root / "bin/nstack", "nstack-flow", '/../../bin/nstack" reply-thread --hostname'),
+        (root / "bin/nstack", "nstack-flow", '"<helper>" watch-pr --owner'),
     ))
     for executable, skill_name, invocation in helpers:
         owners = [
@@ -500,7 +501,6 @@ def test_scripts_are_executable(harness):
     root = plugin_dir(harness)
     for path in (
         root / "skills" / "nstack-flow" / "scripts" / "fetch_nstack_trunk.py",
-        root / "skills" / "nstack-flow" / "scripts" / "watch-pr" / "watch_pr.py",
         root / "skills" / "nstack-flow" / "scripts" / "worktree-audit.sh",
     ):
         assert path.is_file() and os.access(path, os.X_OK), path
@@ -512,7 +512,6 @@ def test_converted_helpers_use_only_stdlib_and_run_without_site_packages(harness
     scripts = flow / "scripts"
     cases = (
         ("check_plan.py", [], 2),
-        ("watch-pr/watch_pr.py", ["--help"], 0),
     )
     for name, args, expected_exit in cases:
         path = scripts / name
@@ -536,7 +535,7 @@ def test_converted_helpers_use_only_stdlib_and_run_without_site_packages(harness
         assert "Traceback" not in result.stderr
     assert not list(scripts.rglob("*.ts"))
     assert not list(scripts.rglob("*.mjs"))
-    for name in ("bootstrap.ts", "package.json", "bun.lock", "watch-pr/tsconfig.json"):
+    for name in ("bootstrap.ts", "package.json", "bun.lock", "watch-pr/tsconfig.json", "watch-pr/watch_pr.py"):
         assert not (scripts / name).exists()
     for path in (flow / "playbooks").glob("*.md"):
         text = path.read_text()
