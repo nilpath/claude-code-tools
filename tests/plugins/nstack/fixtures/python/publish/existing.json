@@ -1,0 +1,33 @@
+{
+  "status": 0,
+  "stdout": "{\n  \"ok\": true,\n  \"action\": \"existing\",\n  \"url\": \"https://example.invalid/acme/demo/pull/1\",\n  \"number\": 1,\n  \"is_draft\": false,\n  \"base\": \"release/\\u00e9tape-\\ud83d\\udea7\",\n  \"branch\": \"nstack/demo\",\n  \"head_sha\": \"$HEAD\",\n  \"uncommitted_changes_left\": false,\n  \"note\": \"An open pull request already existed for this branch; the push updated it instead of creating another. Its base is 'release/\\u00e9tape-\\ud83d\\udea7', not 'main'.\"\n}\n",
+  "stderr": "",
+  "events": [
+    [
+      "auth",
+      "status"
+    ],
+    [
+      "push",
+      "refs/heads/nstack/demo",
+      "$HEAD"
+    ],
+    [
+      "pr",
+      "list",
+      "--head",
+      "nstack/demo",
+      "--state",
+      "open",
+      "--json",
+      "number,url,isDraft,baseRefName,isCrossRepository"
+    ],
+    [
+      "pr",
+      "view",
+      "1",
+      "--json",
+      "number,url,isDraft,headRefOid,baseRefName,state"
+    ]
+  ]
+}

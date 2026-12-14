@@ -373,6 +373,7 @@ def test_each_helper_has_one_local_usage_reference(harness):
     helpers.extend((
         (root / "bin/nstack", "setup-nstack", '`"<helper>" config roles`'),
         (root / "bin/nstack", "nstack-flow", '/../../bin/nstack" fetch-nstack-trunk --harness'),
+        (root / "bin/nstack", "nstack-flow", '"<helper>" publish-draft --base'),
         (root / "bin/nstack", "nstack-flow", '/../../bin/nstack" reply-thread --hostname'),
     ))
     for executable, skill_name, invocation in helpers:
@@ -497,7 +498,6 @@ def test_no_template_or_foreign_harness_syntax(harness):
 def test_scripts_are_executable(harness):
     root = plugin_dir(harness)
     for path in (
-        root / "skills" / "nstack-flow" / "scripts" / "publish_draft.py",
         root / "skills" / "nstack-flow" / "scripts" / "fetch_nstack_trunk.py",
         root / "skills" / "nstack-flow" / "scripts" / "watch-pr" / "watch_pr.py",
         root / "skills" / "nstack-flow" / "scripts" / "orch" / "orch.py",

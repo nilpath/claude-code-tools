@@ -1,0 +1,53 @@
+{
+  "status": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"error\": {\n    \"code\": \"verification_failed\",\n    \"message\": \"pull request head 0000000000000000000000000000000000000000 does not match local HEAD $HEAD.\",\n    \"repair\": \"Inspect the pull request before reporting it.\",\n    \"pr\": {\n      \"number\": 1,\n      \"url\": \"https://example.invalid/acme/demo/pull/1\",\n      \"isDraft\": true,\n      \"headRefOid\": \"0000000000000000000000000000000000000000\",\n      \"baseRefName\": \"main\",\n      \"state\": \"OPEN\"\n    }\n  }\n}\n",
+  "stderr": "",
+  "events": [
+    [
+      "auth",
+      "status"
+    ],
+    [
+      "push",
+      "refs/heads/nstack/demo",
+      "$HEAD"
+    ],
+    [
+      "pr",
+      "list",
+      "--head",
+      "nstack/demo",
+      "--state",
+      "open",
+      "--json",
+      "number,url,isDraft,baseRefName,isCrossRepository"
+    ],
+    [
+      "pr",
+      "create",
+      "--draft",
+      "--base",
+      "main",
+      "--head",
+      "nstack/demo",
+      "--title",
+      "Demo",
+      "--body-file",
+      "$BODY"
+    ],
+    [
+      "pr",
+      "view",
+      "1",
+      "--json",
+      "number,url,isDraft,headRefOid,baseRefName,state"
+    ],
+    [
+      "pr",
+      "view",
+      "1",
+      "--json",
+      "number,url,isDraft,headRefOid,baseRefName,state"
+    ]
+  ]
+}
