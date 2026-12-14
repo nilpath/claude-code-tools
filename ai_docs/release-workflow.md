@@ -174,98 +174,35 @@ release.
 
 ## Verify native packaging
 
-PR1 adds packaging machinery, not a product executable or a Python replacement.
-The disposable module in `tests/fixtures/native/runtime/` declares the exact
-patch-level compiler. Install that compiler separately before running static
-tests. The adapter checks `go env GOVERSION` with automatic toolchain downloads
-disabled. No compiler is needed by a release whose selected plugin has no
-`runtime/go.mod`.
-
-From a reviewed protected checkout containing this adapter, render a disposable
-installation without touching committed `dist/` or your plugin installations:
+Install the exact Go version in [`tests/fixtures/native/runtime/go.mod`](../tests/fixtures/native/runtime/go.mod).
+From the repository root, build and test the fixture in a temporary directory.
+The tests leave committed `dist/` and your installed plugins untouched.
 
 ```sh
-PYTHONPATH="$PWD/tools/buildkit/src:$PWD/tests" \
-  "${VENV:-$HOME/.virtualenvs/nilpath-marketplace}/bin/python" -c '
-from pathlib import Path
-import shutil
-import tempfile
-from buildkit.build import build
-from native_fixture import add_runtime
-
-source = Path.cwd()
-root = Path(tempfile.mkdtemp(prefix="nilpath-native-proof-"))
-shutil.copytree(source / "src", root / "src")
-add_runtime(root, "nstack")
-build(root, out_root=root / "install", native={"nstack"})
-print(root)
-'
+proof=$(mktemp -d)
+export PATH="${VENV:-$HOME/.virtualenvs/nilpath-marketplace}/bin:$PATH"
+export PYTHONPATH="$PWD/tools/buildkit/src"
+pytest -q --basetemp="$proof/build" \
+	tools/buildkit/tests/test_buildkit.py tests/test_simple_release.py \
+	-k 'native or unrelated_release_never_needs_go'
 ```
 
-Keep the printed temporary root for your evidence. Each
-`install/dist/<client>/plugins/nstack/bin/nstack` runs the fixture beside it and
-prints JSON with its executable path, original arguments, and client cadence
-strings. Invoke it by absolute path from an unrelated directory. Give the
-process an isolated `HOME`, `NSTACK_HOME`, and a `PATH` that exposes only OS tools.
-The selector needs POSIX `sh` and `uname`. It never downloads, changes modes,
-searches for another installed version, or falls back to Python.
-
-The adapter compiles once per target and copies identical bytes into the Claude,
-Copilot, and Codex trees. `NATIVE_TARGETS` in
-`tools/buildkit/src/buildkit/native.py` is the only target list. It currently
-names Darwin and Linux on arm64 and amd64 as proof targets, not certified support.
-The selector normalizes OS and machine names and requires a regular executable
-beside itself. Missing files and unsupported machines fail on stderr.
-
-The source module owns its compiler pin in `runtime/go.mod`. Builds use only the
-standard library and that module's packages, with an isolated home, module cache,
-build cache, and temporary directory. They clear ambient Go configuration, flags,
-and experiments. The fixed settings include `CGO_ENABLED=0`, `GOWORK=off`,
-`GOTOOLCHAIN=local`, `GOPROXY=off`, `GOSUMDB=off`, `GOAMD64=v1`, and `GOARM64=v8.0`.
-Dependency listing also uses `-mod=readonly` and `-buildvcs=false`, so it does not
-inspect a surrounding Git worktree. Build flags add `-buildmode=exe`, `-trimpath`,
-and an empty build ID. A library package fails instead of producing an archive
-with executable permissions.
-The adapter links `main.scheduleHourlyClaude`, `main.scheduleHourlyCopilot`,
-and `main.scheduleHourlyCodex` from the harness definitions. No candidate binary,
-Makefile, compiler flag, dependency cache, or workflow artifact supplies build inputs.
-
-Run the targeted checks:
+The tests compare file bytes and executable modes across cold builds. They run
+each client's `bin/nstack` without Python or Go on `PATH`. Release verification
+rejects a changed byte or mode. An unrelated plugin release needs no Go compiler.
+To find the fixture launchers after the tests pass, run:
 
 ```sh
-PYTHONPATH="$PWD/tools/buildkit/src:$PWD/tests" \
-  "${VENV:-$HOME/.virtualenvs/nilpath-marketplace}/bin/python" -m pytest \
-  tools/buildkit/tests/test_buildkit.py tests/plugins/nstack/test_nstack_native.py tests/test_simple_release.py -q
+find "$proof/build" -path '*/first install/dist/*/plugins/nstack/bin/nstack'
 ```
 
-The native tests rebuild the same Git revision in an ordinary checkout and a
-linked worktree with no Git on the compiler's `PATH`. They use separate cold caches and
-compare full output snapshots, including executable modes. They execute the
-host fixture from two separate installation trees with no Python or Go on
-`PATH`. Release tests construct a candidate tree in an independent base worktree.
-Protected preparation and `--check` rebuild it again, accept that exact Git tree,
-and reject both a one-byte binary mutation and a mode-only mutation.
-Another test releases an unrelated plugin with no Go available and preserves
-previously promoted native files.
+If `src/plugins/nstack/runtime/go.mod` exists, use its Go version to run
+`pytest -q tests/plugins/nstack/test_nstack_native.py`. This checks the product
+binary, not the fixture.
 
-Trusted workflow jobs query `tools/prepare_release.py --native-go-version` with
-the captured base and head SHAs. The command validates the release request and
-reads only the selected module's pin from the protected base as Git data.
-`actions/setup-go` runs in exact release verification only when that query
-returns a pin. A successful protected `--check` is the only exception to the
-generated-file guard. Selecting static suites by path does not grant that
-exception or affect what can be released.
-
-The common static suite renders a temporary tree without compiling Go. The
-buildkit workflow uses the fixture's `go.mod` for packaging and native release
-reconstruction tests. The nstack workflow uses the **product** `go.mod` when it
-exists and tests the resulting executables. It does not install Go when nstack
-has no runtime. An unrelated plugin release runs its affected suites without
-provisioning either toolchain.
-
-Local tests do not certify another runner, client installation, or target.
-Before cutover, compare cold builds on two independent runner environments by
-bytes and Git modes. Stop if signing changes bytes. Native execution on every
-proposed target, real-client installation and permissions, quarantine or signing,
-the platform inventory, infrastructure and repository-size budgets, performance
-measurements, screenshots, and review video remain separate release gates.
+Before replacing a Python command, compare bytes and Git modes from cold builds
+on two independent runners. Install and run the binary in each supported client
+on each proposed platform. [`NATIVE_TARGETS`](../tools/buildkit/src/buildkit/native.py)
+lists build targets, not verified platforms. Stop if signing changes the bytes.
+Record permissions, quarantine behavior, runtime performance, repository growth,
+and runner costs for review. Include screenshots and a video.
