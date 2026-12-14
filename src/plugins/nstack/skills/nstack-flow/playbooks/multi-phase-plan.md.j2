@@ -1,6 +1,3 @@
-{%- set fetch -%}
-python3 "{% if harness == "claude" %}{{ skill_root }}{% else %}<nstack-flow skill directory>{% endif %}/scripts/fetch_nstack_trunk.py" --harness {{ harness }}
-{%- endset -%}
 ### Multi-phase or multi-PR plan
 
 Read the [sign-off contract](../references/sign-off.md) before preparation or implementation.
@@ -37,12 +34,12 @@ Tests alone are not sufficient verification. A PR is verified only when its unit
 ### Arm the program
 
 - [ ] State the protocol and this plan to the operator, then stop. Start execution only on the operator's explicit go.
-- [ ] Read bundled rules from nstack's trunk at program start; project rules and code baselines remain on the project's trunk. If a required read fails, stop; do not substitute another ref or local copy. Re-read them at every tick. Fetch each file with the [trunk fetch helper](../references/fetch-nstack-trunk.md), one path per call:
-  - [ ] `{{ fetch }} skills/nstack-flow/playbooks/<execution playbook>.md`
-  - [ ] `{{ fetch }} skills/swarm/SKILL.md`
-  - [ ] Read bundled control rules with `{{ fetch }} skills/<control skill>/SKILL.md`; read project-local control rules with `git show origin/main:<control skill path>`.
-  - [ ] `{{ fetch }} skills/nstack-flow/playbooks/opening-a-pr.md`
-  - [ ] `{{ fetch }} skills/<each other bundled leaf skill>/SKILL.md`
+- [ ] Read bundled rules from nstack's trunk at program start; project rules and code baselines remain on the project's trunk. If a required read fails, stop; do not substitute another ref or local copy. Re-read them at every tick. Resolve `FETCH` from the [usage reference](../references/fetch-nstack-trunk.md) at `references/fetch-nstack-trunk.md` **inside the installed nstack-flow skill**, not from trunk or the project checkout. Substitute that installation's full command prefix, including `--harness {{ harness }}`, in each line. If the installation changes, resolve the prefix again. Fetch one path per call:
+  - [ ] `FETCH skills/nstack-flow/playbooks/<execution playbook>.md`
+  - [ ] `FETCH skills/swarm/SKILL.md`
+  - [ ] Read bundled control rules with `FETCH skills/<control skill>/SKILL.md`; read project-local control rules with `git show origin/main:<control skill path>`.
+  - [ ] `FETCH skills/nstack-flow/playbooks/opening-a-pr.md`
+  - [ ] `FETCH skills/<each other bundled leaf skill>/SKILL.md`
   - [ ] On `bad_credentials`, follow the helper's hint: it checks the saved login for you. Use `--ignore-env-token` only when that saved login is the intended account. Do not expose credentials or guess which tool set the variable. If the retry fails, stop as above.
 - [ ] On the operator's go, arm the audit tick as `{{ schedule_hourly }}` with the tick prompt below. Never leave the cadence to memory. Stop if the host cannot provide the recurring automation.
 - [ ] Use this tick prompt, verbatim. "Re-read the execution playbook from nstack's trunk. Audit the operation against it and fix drift in this tick. Probe every active lane and judge progress by side effects only. Stand down a stuck lane and dispatch its replacement now. Then post a short status message to the operator in chat only when the audit found a tracked change that no earlier status message reported, such as a PR opened, a code-ready head, a round launched or closed, a verdict, a merge, a stuck agent and the action taken, a blocker added or cleared, or a decision only the operator can make. Name every such change and nothing else. Do not repeat a table, the merged list, or an unchanged blocker. If the audit found none, end the turn with no reply text. Either way, log this tick's row in your decision trail. The row names the items reported, or none."

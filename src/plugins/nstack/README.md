@@ -59,7 +59,7 @@ Each bundled helper has one usage reference under its owning skill. Read the ins
 | `orch/orch.py` | [Orchestration bookkeeping](skills/nstack-flow/references/orch.md) |
 | `watch-pr/watch_pr.py` | [GitHub PR watcher](skills/nstack-flow/references/watch-pr.md) |
 | `bin/nstack reply-thread` | [GitHub comments and thread replies](skills/nstack-flow/references/reply-thread.md) |
-| `fetch_nstack_trunk.py` | [Fetching bundled files from trunk](skills/nstack-flow/references/fetch-nstack-trunk.md) |
+| `bin/nstack fetch-nstack-trunk` | [Fetching bundled files from trunk](skills/nstack-flow/references/fetch-nstack-trunk.md) |
 | `publish_draft.py` | [GitHub draft publisher](skills/nstack-flow/references/publish-draft.md) |
 | `worktree-audit.sh` | [Worktree audit](skills/nstack-flow/references/worktree-audit.md) |
 | `log.sh` | [Decision-log writer](skills/show-me-your-work/references/log.md) |

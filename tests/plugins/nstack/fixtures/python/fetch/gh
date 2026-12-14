@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+stdin=eof
+if IFS= read -r line; then stdin=input; fi
+printf '%s\0' "$#" "$@" "${GH_TOKEN+x}" "${GITHUB_TOKEN+x}" "$stdin" >> "$HOME/calls"
+case "$1" in
+    api)
+        case "${RESPONSE:-ok}" in
+            ok) exec cat "$HOME/body" ;;
+            unauthorized) printf '%s\n' "HTTP 401: Bad credentials" >&2; exit 1 ;;
+            missing) printf '%s\n' "partial response"; printf '%s\n' "HTTP 404: Not Found" >&2; exit 4 ;;
+            diagnostic) printf '%s\n' "gh: $GH_TOKEN and $GITHUB_TOKEN" >&2; exit 9 ;;
+            stall) exec sleep 120 ;;
+        esac ;;
+    auth)
+        case "${LOGIN:-ok}" in
+            ok) printf '  ✓ Logged in to %s account octo (keyring)\n' "$4"; exit 0 ;;
+            quiet) exit 0 ;;
+            none) exit 1 ;;
+        esac ;;
+esac
+exit 99
