@@ -48,14 +48,25 @@ func distribution() (settings, error) {
 
 func (s *settings) locate() error {
 	dir := os.Getenv("NSTACK_HOME")
+	suffix := "models.json"
 	if dir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return err
 		}
-		dir = filepath.Join(home, ".nstack")
+		dir, suffix = home, ".nstack/models.json"
 	}
-	s.path = filepath.Join(dir, "models.json")
+	// Match pathlib: discard redundant separators and ".", but let the
+	// filesystem traverse ".." after any preceding symlink.
+	root := ""
+	if strings.HasPrefix(dir, "/") {
+		root = "/"
+		if strings.HasPrefix(dir, "//") && !strings.HasPrefix(dir, "///") {
+			root = "//"
+		}
+	}
+	parts := slices.DeleteFunc(strings.Split(dir, "/"), func(p string) bool { return p == "" || p == "." })
+	s.path = root + strings.Join(append(parts, suffix), "/")
 	return nil
 }
 
@@ -242,10 +253,14 @@ func stateText(st state) (string, error) {
 	return data + "\n", err
 }
 func atomicWrite(path, text string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0777); err != nil {
+	dir, base := filepath.Split(path) // Unlike Dir, Split preserves symlink/.. components.
+	if dir == "" {
+		dir = "."
+	}
+	if err := os.MkdirAll(dir, 0777); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	f, err := os.CreateTemp(dir, "."+base+".*.tmp")
 	if err != nil {
 		return err
 	}

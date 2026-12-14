@@ -69,27 +69,12 @@ type options struct {
 
 func parse(argv []string) (options, error) {
 	opt := options{values: map[string]string{}, seat: 1}
-	if len(argv) == 0 {
-		return opt, fmt.Errorf("the following arguments are required: command")
-	}
-	if argv[0] == "-h" || argv[0] == "--help" {
-		opt.help = true
-		return opt, nil
-	}
-	if !slices.Contains(commands, argv[0]) {
-		return opt, fmt.Errorf("argument command: invalid choice: '%s' (choose from '%s')", argv[0], strings.Join(commands, "', '"))
-	}
-	opt.command = argv[0]
-	var required, allowed []string
-	switch opt.command {
-	case "configure":
-		required = []string{"--input"}
-		allowed = []string{"--input", "--dry-run", "--apply", "--plan-id"}
-	case "record-verification":
-		required = []string{"--role", "--status", "--evidence"}
-		allowed = []string{"--role", "--seat", "--status", "--evidence"}
-	}
-	for i := 1; i < len(argv); i++ {
+	var required, allowed, extra []string
+	for i := 0; i < len(argv); i++ {
+		if argv[i] == "--" && opt.command != "" {
+			extra = append(extra, argv[i:]...)
+			break
+		}
 		name, value, attached := strings.Cut(argv[i], "=")
 		if name == "-h" || (strings.HasPrefix("--help", name) && strings.HasPrefix(name, "--") && len(name) > 2) {
 			if attached {
@@ -97,6 +82,21 @@ func parse(argv []string) (options, error) {
 			}
 			opt.help = true
 			return opt, nil
+		}
+		if opt.command == "" && (argv[i] == "--" || !optionWord(argv[i])) {
+			if !slices.Contains(commands, argv[i]) {
+				return opt, fmt.Errorf("argument command: invalid choice: '%s' (choose from '%s')", argv[i], strings.Join(commands, "', '"))
+			}
+			opt.command = argv[i]
+			switch opt.command {
+			case "configure":
+				required = []string{"--input"}
+				allowed = []string{"--input", "--dry-run", "--apply", "--plan-id"}
+			case "record-verification":
+				required = []string{"--role", "--status", "--evidence"}
+				allowed = []string{"--role", "--seat", "--status", "--evidence"}
+			}
+			continue
 		}
 		if !slices.Contains(allowed, name) {
 			// argparse accepts an unambiguous long-option abbreviation.
@@ -108,8 +108,14 @@ func parse(argv []string) (options, error) {
 					}
 				}
 			}
-			if len(matches) != 1 {
-				return opt, fmt.Errorf("unrecognized arguments: %s", strings.Join(argv[i:], " "))
+			if len(matches) == 0 {
+				// argparse handles known actions (including help) before
+				// reporting leftovers. Invalid known option values still fail.
+				extra = append(extra, argv[i])
+				continue
+			}
+			if len(matches) > 1 {
+				return opt, fmt.Errorf("ambiguous option: %s could match %s", name, strings.Join(matches, ", "))
 			}
 			name = matches[0]
 		}
@@ -136,7 +142,7 @@ func parse(argv []string) (options, error) {
 		}
 		opt.values[name] = value
 		if name == "--seat" {
-			n, err := strconv.Atoi(value)
+			n, err := strconv.Atoi(strings.TrimSpace(value))
 			if err != nil {
 				return opt, fmt.Errorf("argument --seat: invalid int value: '%s'", value)
 			}
@@ -145,6 +151,9 @@ func parse(argv []string) (options, error) {
 		if name == "--status" && value != "verified" && value != "failed" {
 			return opt, fmt.Errorf("argument --status: invalid choice: '%s' (choose from 'verified', 'failed')", value)
 		}
+	}
+	if opt.command == "" {
+		return opt, fmt.Errorf("the following arguments are required: command")
 	}
 	var missing []string
 	for _, key := range required {
@@ -157,6 +166,10 @@ func parse(argv []string) (options, error) {
 	}
 	if opt.command == "configure" && opt.values["--dry-run"] == "" && opt.values["--apply"] == "" {
 		return opt, fmt.Errorf("one of the arguments --dry-run --apply is required")
+	}
+	if len(extra) > 0 {
+		opt.command = ""
+		return opt, fmt.Errorf("unrecognized arguments: %s", strings.Join(extra, " "))
 	}
 	return opt, nil
 }

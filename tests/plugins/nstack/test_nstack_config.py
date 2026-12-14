@@ -257,6 +257,26 @@ def test_configure_rejects_other_clients(env):
     assert data["errors"][0]["code"] == "invalid_input"
 
 
+@pytest.mark.parametrize("variable", ["NSTACK_HOME", "HOME"])
+def test_settings_follow_symlink_before_parent_on_read_and_replace(env, variable):
+    helper = installed("copilot")
+    root = env["tmp"]
+    (root / "actual/sub").mkdir(parents=True)
+    (root / "linked").symlink_to(root / "actual/sub", target_is_directory=True)
+    env["vars"][variable] = str(root) + "/./linked/..//config/"
+    suffix = "models.json" if variable == "NSTACK_HOME" else ".nstack/models.json"
+    saved = root / "actual/config" / suffix
+    saved.parent.mkdir(parents=True)
+    saved.write_text(json.dumps(overrides("copilot", {"judgment": "initial-model"})))
+
+    _, status = run(helper, env, "status")
+    assert status["config_path"] == str(root / "linked/../config" / suffix)
+    assert status["roles"]["judgment"]["seats"][0]["model"] == "initial-model"
+    configure(helper, env, overrides("copilot", {"judgment": "changed-model"}))
+    assert json.loads(saved.read_bytes())["clients"]["copilot"]["roles"]["judgment"] == [{"model": "changed-model"}]
+    assert not (root / "config").exists()
+
+
 def test_other_clients_entries_are_preserved(env):
     helper = installed("copilot")
     nstack = env["home"] / ".nstack"
@@ -366,6 +386,31 @@ def test_verification_is_recorded_and_invalidated_by_a_model_change(env):
     configure(helper, env, overrides("copilot", {"implementer": {"model": "gpt-5.4"}}))
     _, status = run(helper, env, "status")
     assert status["roles"]["implementer"]["seats"][0]["runtime_verification"] == "unverified"
+
+
+def test_verification_accepts_whitespace_padded_seat(env):
+    helper = installed("copilot")
+    _, result = run(helper, env, "record-verification", "--role", "implementer", "--seat", " 1",
+                    "--status", "verified", "--evidence", "synthetic observation")
+    assert result["seat"] == 1
+    _, status = run(helper, env, "status")
+    assert status["roles"]["implementer"]["seats"][0]["runtime_verification"] == "verified"
+
+
+@pytest.mark.parametrize("args,code,stream,fragment", [
+    (["--he"], 0, "stdout", "nstack model management"),
+    (["roles", "--bad", "--help"], 0, "stdout", "roles [-h]"),
+    (["roles", "--bad"], 2, "stderr", "unrecognized arguments: --bad"),
+    (["--", "--help"], 2, "stderr", "invalid choice: '--'"),
+    (["roles", "--", "--help"], 2, "stderr", "unrecognized arguments: -- --help"),
+    (["record-verification", "--seat", "1x", "--help"], 2, "stderr", "invalid int value: '1x'"),
+    (["configure", "--input", "--help"], 2, "stderr", "expected one argument"),
+])
+def test_argparse_help_and_error_precedence(env, args, code, stream, fragment):
+    p = invoke(installed("copilot"), env, *args)
+    assert p.returncode == code and fragment in getattr(p, stream)
+    assert not (p.stderr if stream == "stdout" else p.stdout)
+    assert snapshot(env["home"]) == {}
 
 
 def test_verification_requires_evidence_and_an_existing_seat(env):
