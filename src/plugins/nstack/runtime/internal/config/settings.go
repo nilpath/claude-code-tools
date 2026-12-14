@@ -47,6 +47,11 @@ func distribution() (settings, error) {
 	return settings{}, issue("unknown_distribution", fmt.Sprintf("Cannot find an nstack plugin manifest under %s.", root), "Run the helper from an installed nstack plugin (Claude, Copilot, or Codex distribution).")
 }
 
+func InstalledClient() (string, error) {
+	s, err := distribution()
+	return s.id, err
+}
+
 func (s *settings) locate() error {
 	dir := os.Getenv("NSTACK_HOME")
 	suffix := "models.json"

@@ -20,7 +20,7 @@ Native Copilot use inside VS Code is not supported. Copilot CLI in a VS Code ter
 
 ³ Creating-skills now targets all three CLIs in source. Copilot and Codex installation trees and registry entries remain release-owned and will be updated by release preparation, not ordinary source changes.
 
-Nstack includes pstack's babysitting, experiment, planning, orchestration, pause/pickup and cleanup procedures. The released orchestration, PR-watch and plan-checking helpers use Python 3.11's standard library without pip packages, Bun or Node. In source, the read-only PR watcher runs through the installed native launcher without Python or Go; the Bash worktree audit is unchanged. The [method index](src/plugins/nstack/skills/nstack-flow/SKILL.md.j2#playbooks) owns the complete inventory. Product changes still require an approved proposal or explicit scoped grant. "Going to bed" alone does not waive sign-off. Marking ready and auto-merge remain manual, and merging happens only inside Shipping after its landing gate; native runtime compliance is not proved by rendered-document tests.
+Nstack includes pstack's babysitting, experiment, planning, orchestration, pause/pickup and cleanup procedures. The released orchestration, PR-watch and plan-checking helpers use Python 3.11's standard library without pip packages, Bun or Node. In source, all three run through the installed native launcher without Python or Go; the Bash worktree audit is unchanged. The [method index](src/plugins/nstack/skills/nstack-flow/SKILL.md.j2#playbooks) owns the complete inventory. Product changes still require an approved proposal or explicit scoped grant. "Going to bed" alone does not waive sign-off. Marking ready and auto-merge remain manual, and merging happens only inside Shipping after its landing gate; native runtime compliance is not proved by rendered-document tests.
 
 Dependencies: `engineering-workflow` uses skills from `git-tools` and the doc-writer agent from `documentation` — install them together.
 
@@ -108,9 +108,9 @@ make test-static      # test a fresh temporary render
 ```
 
 Native packaging tests also need the exact Go patch declared in
-`tests/fixtures/native/runtime/go.mod`. The nstack suite builds its config
-launcher with the product pin in `src/plugins/nstack/runtime/go.mod`, not the
-fixture's pin. The released 0.3.0 hook still uses Python.
+`tests/fixtures/native/runtime/go.mod`. The nstack suite builds its native helpers
+with the product pin in `src/plugins/nstack/runtime/go.mod`, not the fixture's
+pin. The released 0.3.0 hook and plan checker still use Python.
 See [native build verification](ai_docs/release-workflow.md#verify-native-packaging)
 for an isolated render and the remaining platform gates.
 

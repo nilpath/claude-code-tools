@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import ast
 import json
 import os
 import re
 import shutil
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
@@ -372,6 +370,7 @@ def test_each_helper_has_one_local_usage_reference(harness):
     helpers = [(script, script.relative_to(skills).parts[0], None) for script in scripts]
     helpers.extend((
         (root / "bin/nstack", "setup-nstack", '`"<helper>" config roles`'),
+        (root / "bin/nstack", "nstack-flow", '/../../bin/nstack" check-plan <plan.md>'),
         (root / "bin/nstack", "nstack-flow", '/../../bin/nstack" fetch-nstack-trunk --harness'),
         (root / "bin/nstack", "nstack-flow", '/../../bin/nstack" orch --store'),
         (root / "bin/nstack", "nstack-flow", '"<helper>" publish-draft --base'),
@@ -507,35 +506,12 @@ def test_scripts_are_executable(harness):
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
-def test_converted_helpers_use_only_stdlib_and_run_without_site_packages(harness, tmp_path):
+def test_playbooks_link_to_helper_references_without_legacy_scripts(harness):
     flow = plugin_dir(harness) / "skills" / "nstack-flow"
     scripts = flow / "scripts"
-    cases = (
-        ("check_plan.py", [], 2),
-    )
-    for name, args, expected_exit in cases:
-        path = scripts / name
-        tree = ast.parse(path.read_text())
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                modules = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                assert node.level == 0, (name, node.module)
-                modules = [node.module]
-            else:
-                continue
-            for module in modules:
-                assert module and module.split(".")[0] in sys.stdlib_module_names, (name, module)
-        result = subprocess.run(
-            [sys.executable, "-I", "-S", str(path), *args],
-            cwd=tmp_path, env={"PATH": str(tmp_path), "HOME": str(tmp_path)},
-            capture_output=True, text=True, timeout=10,
-        )
-        assert result.returncode == expected_exit, (name, result.stdout, result.stderr)
-        assert "Traceback" not in result.stderr
     assert not list(scripts.rglob("*.ts"))
     assert not list(scripts.rglob("*.mjs"))
-    for name in ("bootstrap.ts", "package.json", "bun.lock", "watch-pr/tsconfig.json", "watch-pr/watch_pr.py"):
+    for name in ("check_plan.py", "bootstrap.ts", "package.json", "bun.lock", "watch-pr/tsconfig.json", "watch-pr/watch_pr.py"):
         assert not (scripts / name).exists()
     for path in (flow / "playbooks").glob("*.md"):
         text = path.read_text()
@@ -550,30 +526,6 @@ def test_converted_helpers_use_only_stdlib_and_run_without_site_packages(harness
         path = flow / "playbooks" / playbook
         targets = {(path.parent / link).resolve() for link in LINK_RE.findall(path.read_text())}
         assert (flow / "references" / reference).resolve() in targets, playbook
-
-
-@pytest.mark.parametrize("harness", HARNESSES)
-def test_generated_checker_works_without_other_runtimes(harness, tmp_path):
-    scripts = plugin_dir(harness) / "skills" / "nstack-flow" / "scripts"
-    env = {"PATH": str(tmp_path), "HOME": str(tmp_path)}
-
-    def run(script, *args):
-        return subprocess.run(
-            [sys.executable, "-I", "-S", str(scripts / script), *args],
-            cwd=tmp_path, env=env, capture_output=True, text=True, timeout=10,
-        )
-
-    plan = tmp_path / "plan.md"
-    fixtures = Path(__file__).parent / "fixtures/python/checker"
-    data = (fixtures / "valid.input").read_bytes()
-    if harness != "claude":
-        data = data.replace(b"/loop 1h", b"native recurring automation every 1h")
-    plan.write_bytes(data)
-    expected = json.loads((fixtures / "valid.expected.json").read_text())
-    checked = run("check_plan.py", str(plan))
-    assert checked.returncode == expected["exit"] == 0
-    assert checked.stdout == expected["stdout"].replace("<PLAN>", str(plan))
-    assert checked.stderr == expected["stderr"].replace("<PLAN>", str(plan))
 
 
 @pytest.mark.parametrize("harness", HARNESSES)

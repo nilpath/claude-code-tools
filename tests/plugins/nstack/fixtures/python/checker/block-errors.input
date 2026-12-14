@@ -1,0 +1,47 @@
+---
+key: "excluded — prose"
+---
+# Trial
+
+## How to read this
+```
+One box is one unit of work and names the evidence. Check a box only when its evidence exists. See playbooks/.
+Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+```
+
+## Program checklist
+### Spawn owners
+### PR mechanics
+### Arm the program
+### Verdict and merge
+### Boot recipe
+`git show origin/main:` /loop 1h status message
+
+## Broken unit
+- [x] Box before any block
+**Depends on.**
+**Files.**
+~~~example
+- [ ] Fenced box
+~~~
+**Build.**
+**Files.** Duplicate
+- [ ] First counted
+- [ ] Second counted
+**Verify, unit.** Wrong
+**Verify, live.** Ten lanes on `<model>` at the PR head
+- [ ] Lane 010. No screenshot.
+- [ ] Lane 3. Save `three`.
+- [ ] Lane ٣. Save `x`. Pass when done.
+**Verify, perf.**
+- [ ] Probe. Check
+**Review gate.**
+**Merge.**
+
+## Second unit
+**Review gate.** None.
+- [x] Unexpected — box with “quotes”: here.
+
+## Close the program
+
+## Bad appendix

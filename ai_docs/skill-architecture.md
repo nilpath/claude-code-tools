@@ -15,8 +15,8 @@ For example, the researching and planning `agents/openai.yaml.j2` templates rend
 The `prose:` map in each harness configuration supplies native wording to
 templates. Use `{{ schedule }}` for the available scheduling mechanism and
 `{{ schedule_hourly }}` for the hourly plan marker. The plan and its checker
-consume the same marker; do not copy it into separate conditionals.
-When embedding a snippet in Python source, serialize it with `| tojson`.
+consume the same marker: buildkit links each harness's value into the native
+checker, which selects it using the installed manifest, not the project directory.
 
 These strings adapt native mechanism names without adding scheduling policy
 or renderer logic. Preserve the calling playbook's cadence and stopping rules.
