@@ -1,10 +1,7 @@
-{% set script = '$CLAUDE_PLUGIN_ROOT/' ~ ('com.github.copilot/hooks' if harness == 'copilot' else 'hooks') ~ '/nstack_config.py' -%}
-{% macro run_python(command) -%}
-if command -v pyenv >/dev/null 2>&1; then pyenv exec python3 "{{ script }}" {{ command }}; else python3 "{{ script }}" {{ command }}; fi
-{%- endmacro %}
-{% set launch = run_python('hook') ~ ' || true' -%}
-{% set session = run_python('session-start') ~ ' || true' -%}
-{% set failure = run_python('post-tool-failure') -%}
+{% set config = '"$CLAUDE_PLUGIN_ROOT/bin/nstack" config' -%}
+{% set launch = config ~ ' hook || true' -%}
+{% set session = config ~ ' session-start || true' -%}
+{% set failure = config ~ ' post-tool-failure' -%}
 {% if harness == "copilot" -%}
 {
   "version": 1,

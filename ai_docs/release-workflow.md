@@ -196,9 +196,10 @@ To find the fixture launchers after the tests pass, run:
 find "$proof/build" -path '*/first install/dist/*/plugins/nstack/bin/nstack'
 ```
 
-If `src/plugins/nstack/runtime/go.mod` exists, use its Go version to run
-`pytest -q tests/plugins/nstack/test_nstack_native.py`. This checks the product
-binary, not the fixture.
+Use the Go version in `src/plugins/nstack/runtime/go.mod` to run
+`pytest -q tests/plugins/nstack/ -m native_compiler`. This checks the packaged
+product launcher and runs its config commands with isolated settings. The
+shared test preview does not compile native code.
 
 Before replacing a Python command, compare bytes and Git modes from cold builds
 on two independent runners. Install and run the binary in each supported client

@@ -108,9 +108,9 @@ make test-static      # test a fresh temporary render
 ```
 
 Native packaging tests also need the exact Go patch declared in
-`tests/fixtures/native/runtime/go.mod`. The nstack suite uses its own
-`src/plugins/nstack/runtime/go.mod` once that runtime exists, not the fixture's
-pin. The fixture is test-only and does not change installed nstack commands.
+`tests/fixtures/native/runtime/go.mod`. The nstack suite builds its config
+launcher with the product pin in `src/plugins/nstack/runtime/go.mod`, not the
+fixture's pin. The released 0.3.0 hook still uses Python.
 See [native build verification](ai_docs/release-workflow.md#verify-native-packaging)
 for an isolated render and the remaining platform gates.
 
