@@ -6,7 +6,6 @@ import subprocess
 import sys
 
 import pytest
-import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -33,10 +32,10 @@ def write(root, path, text):
     target.write_text(text)
 
 
-def check_ci_release(root, base, head, output):
+def check_ci_release(root, base, head):
     return subprocess.run(
         [sys.executable, str(root / "tools/prepare_release.py"),
-         "--base-sha", base, "--head-sha", head, "--check", "--github-output", str(output)],
+         "--base-sha", base, "--head-sha", head, "--check"],
         cwd=root, env={**os.environ, "PYTHONPATH": str(ROOT / "tools/buildkit/src")},
         capture_output=True, text=True,
     )
@@ -337,11 +336,9 @@ def test_native_exact_independent_tree_and_tamper_rejection(repo, monkeypatch):
     command(repo, "git", "push", "-q", "origin", f"{candidate}:refs/heads/{release.branch}")
     assert preparing.prepare_release(base, candidate, root=repo, pr_number=7) == release
     assert preparing.prepare_release(base, candidate, True, root=repo) == release
-    classification = repo.parent / "native-ci-output"
-    checked = check_ci_release(repo, base, candidate, classification)
+    checked = check_ci_release(repo, base, candidate)
     assert checked.returncode == 0, checked.stderr
     assert checked.stdout == "Validated alpha/v1.2.4\n"
-    assert not classification.exists()
     assert command(repo, "git", "rev-parse", f"{candidate}^{{tree}}") == expected
     for client in preparing.CLIENTS:
         paths = command(repo, "git", "ls-tree", "-r", candidate, "--",
@@ -391,11 +388,9 @@ def test_unrelated_release_never_needs_go(repo, monkeypatch, tmp_path):
         assert command(repo, "git", "ls-tree", "-r", base, "--", path) == command(
             repo, "git", "ls-tree", "-r", head, "--", path)
     assert preparing.prepare_release(base, head, True, root=repo).tag == "alpha/v1.2.4"
-    classification = tmp_path / "github-output"
-    checked = check_ci_release(repo, base, head, classification)
+    checked = check_ci_release(repo, base, head)
     assert checked.returncode == 0, checked.stderr
     assert checked.stdout == "Validated alpha/v1.2.4\n"
-    assert classification.read_text() == "no-go-release=true\n"
     from buildkit.validate import validate_sources
     assert validate_sources(repo) == []
     output = tmp_path / "non-native CI render"
@@ -500,74 +495,11 @@ def test_unprepared_request_fails_exact_check(repo):
         preparing.prepare_release(base, head, True, root=repo)
 
 
-def test_unvalidated_release_branch_cannot_reduce_ci(repo, tmp_path):
+def test_unprepared_release_fails_cli_check(repo):
     base, head = request(repo)
-    classification = tmp_path / "github-output"
-    checked = check_ci_release(repo, base, head, classification)
+    checked = check_ci_release(repo, base, head)
     assert checked.returncode == 1
     assert "Release is not prepared yet" in checked.stderr
-    assert not classification.exists()
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-    title = workflow["jobs"]["pr-title"]
-    assert title["outputs"] == {"no-go-release": "${{ steps.release-check.outputs.no-go-release }}"}
-    steps = workflow["jobs"]["test-static"]["steps"]
-    full = next(step for step in steps if step.get("name") == "Test a fresh temporary render")
-    assert full["if"] == "needs.pr-title.outputs.no-go-release != 'true'"
-    assert full["run"] == 'make test-static VENV="$RUNNER_TEMP/nilpath-ci"'
-    compiler = next(step for step in steps if step.get("uses", "").startswith("actions/setup-go@"))
-    assert compiler["if"] == full["if"]
-    assert workflow["jobs"]["test-static"]["needs"] == "pr-title"
-    assert workflow["jobs"]["test-static"]["if"] == "${{ !cancelled() }}"
-
-
-@pytest.mark.parametrize("classification", ["true", "false", ""])
-def test_ci_release_route_executes_applicable_static_cases(tmp_path, classification):
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-    steps = workflow["jobs"]["test-static"]["steps"]
-    no_go = classification == "true"
-    operator = "==" if no_go else "!="
-    condition = f"needs.pr-title.outputs.no-go-release {operator} 'true'"
-    target = "test-static-no-go" if no_go else "test-static"
-    route = next(step for step in steps if "run" in step and step.get("if") == condition)
-    assert route["run"] == f'make {target} VENV="$RUNNER_TEMP/nilpath-ci"'
-    shutil.copytree(ROOT / "src", tmp_path / "src")
-    shutil.copy(ROOT / "pyproject.toml", tmp_path / "pyproject.toml")
-    write(tmp_path, "tests/test_selection.py", """
-import pytest
-
-def test_static():
-    pass
-
-@pytest.mark.behavioral
-def test_behavioral_case():
-    pytest.fail("behavioral case selected by static target")
-""")
-    write(tmp_path, "tools/buildkit/tests/test_selection_buildkit.py", """
-import pytest
-
-def test_native_without_compiler():
-    pass
-
-@pytest.mark.native_compiler
-def test_compiler_case():
-    pass
-""")
-    result = subprocess.run(
-        ["make", "-f", str(ROOT / "Makefile"), target,
-         f"VENV={sys.prefix}", f"PYTEST={sys.executable} -m pytest",
-         f"PYTHONPATH={ROOT / 'tools/buildkit/src'}"],
-        cwd=tmp_path, capture_output=True, text=True,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "test_static PASSED" in result.stdout
-    assert "test_native_without_compiler PASSED" in result.stdout
-    assert "test_behavioral_case PASSED" not in result.stdout
-    if no_go:
-        assert "2 passed, 2 deselected" in result.stdout
-        assert "test_compiler_case PASSED" not in result.stdout
-    else:
-        assert "3 passed, 1 deselected" in result.stdout
-        assert "test_compiler_case PASSED" in result.stdout
 
 
 def test_shared_preview_renders_pending_runtime_without_go(tmp_path):
@@ -589,7 +521,7 @@ def test_shared_preview_renders_pending_runtime_without_go(tmp_path):
     assert json.loads(result.stdout)["name"] == "nstack"
 
 
-def test_nstack_release_without_runtime_still_requires_full_ci(repo, tmp_path):
+def test_nstack_release_without_runtime_passes_exact_check(repo):
     shutil.copytree(repo / "src/plugins/alpha", repo / "src/plugins/nstack")
     write(repo, "src/plugins/nstack/plugin.yaml", "name: nstack\nversion: 1.2.3\n")
     readme = repo / "README.md"
@@ -608,11 +540,9 @@ def test_nstack_release_without_runtime_still_requires_full_ci(repo, tmp_path):
         command(independent, "git", "add", "--all")
         tree = command(independent, "git", "write-tree")
     candidate = command(repo, "git", "commit-tree", tree, "-p", head, "-m", "Exact nstack fixture")
-    classification = tmp_path / "github-output"
-    checked = check_ci_release(repo, base, candidate, classification)
+    checked = check_ci_release(repo, base, candidate)
     assert checked.returncode == 0, checked.stderr
     assert checked.stdout == "Validated nstack/v1.2.4\n"
-    assert not classification.exists()
 
 
 @pytest.mark.parametrize("readme", [None, "# Missing plugin table\n"])

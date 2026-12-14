@@ -15,8 +15,8 @@ import sys
 from pathlib import Path
 
 import pytest
+from paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 SRC_HOOKS = ROOT / "src" / "plugins" / "nstack" / "hooks"
 HOOK_DIR = {"claude": "hooks", "copilot": "com.github.copilot/hooks", "codex": "hooks"}
 VERSION = "0.0.1"

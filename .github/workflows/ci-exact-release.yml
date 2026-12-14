@@ -1,0 +1,55 @@
+name: Verify prepared release
+on: workflow_call
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.12.23"
+          python-version: "3.11"
+      - name: Select compiler from protected base
+        id: native
+        working-directory: trusted
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          make install VENV="$RUNNER_TEMP/nilpath-check"
+          git fetch --no-tags ../candidate "$HEAD_SHA"
+          version=$("$RUNNER_TEMP/nilpath-check/bin/python" tools/prepare_release.py \
+            --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --head-ref "$HEAD_REF" --native-go-version)
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v6.0.0
+        if: steps.native.outputs.version != ''
+        with:
+          go-version: ${{ steps.native.outputs.version }}
+          cache: false
+      - name: Verify the exact candidate tree with protected base tools
+        working-directory: trusted
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          export PATH="$RUNNER_TEMP/nilpath-check/bin:$PATH"
+          "$RUNNER_TEMP/nilpath-check/bin/python" tools/prepare_release.py \
+            --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --head-ref "$HEAD_REF" --check

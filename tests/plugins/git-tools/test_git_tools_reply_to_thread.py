@@ -11,7 +11,7 @@ import pytest
 
 
 SCRIPT = (
-    Path(__file__).resolve().parents[1]
+    Path(__file__).resolve().parents[3]
     / "src/plugins/git-tools/skills/gh-address-comments/scripts/reply-to-thread.sh"
 )
 pytestmark = pytest.mark.skipif(

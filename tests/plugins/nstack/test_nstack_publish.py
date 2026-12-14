@@ -15,8 +15,8 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "src" / "plugins" / "nstack" / "skills" / "nstack-flow" / "scripts" / "publish_draft.py"
 
 FAKE_GH = textwrap.dedent(

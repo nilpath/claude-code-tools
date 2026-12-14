@@ -8,11 +8,10 @@ from pathlib import Path
 import pytest
 from buildkit.config import load_config
 from buildkit.render import make_environment, render_file
+from paths import ROOT
 
-
-ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src/plugins/nstack/skills/nstack-flow/scripts/check_plan.py.j2"
-FIXTURES = ROOT / "tests/fixtures/nstack-python/checker"
+FIXTURES = Path(__file__).parent / "fixtures/python/checker"
 
 
 def valid_plan(cadence: str = "/loop 1h") -> str:

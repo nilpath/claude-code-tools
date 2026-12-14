@@ -1,0 +1,19 @@
+name: Nstack
+on: workflow_call
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-tests
+      - uses: actions/setup-go@v6.0.0
+        if: hashFiles('src/plugins/nstack/runtime/go.mod') != ''
+        with:
+          go-version-file: src/plugins/nstack/runtime/go.mod
+          cache: false
+      - run: pytest tests/plugins/nstack/ -m 'not behavioral'

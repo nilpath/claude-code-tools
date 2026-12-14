@@ -27,7 +27,7 @@ test-static-no-go: check
 	$(PYTEST) tests/ tools/buildkit/tests/ -m "not behavioral and not native_compiler" -v
 
 test-behavioral:
-	$(PYTEST) tests/test_behavioral.py -m behavioral -v -n auto
+	$(PYTEST) tests/plugins/ -m behavioral -v -n auto
 
 release:
 	@test -n "$(PLUGIN)" -a -n "$(BUMP)" || { echo "usage: make release PLUGIN=<plugin> BUMP=<major|minor|patch>" >&2; exit 2; }

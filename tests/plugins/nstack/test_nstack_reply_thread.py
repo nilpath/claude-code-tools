@@ -9,10 +9,10 @@ import sys
 from pathlib import Path
 
 import pytest
-
+from paths import ROOT
 
 SOURCE = (
-    Path(__file__).resolve().parents[1]
+    ROOT
     / "src/plugins/nstack/skills/nstack-flow/scripts/reply_thread.py"
 )
 BODY = 'Tack, räven 🦊.\r\n  Keep "quotes", `code`, $(touch NEVER), and ; echo no.\r\n'

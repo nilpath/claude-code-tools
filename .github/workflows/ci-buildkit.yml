@@ -1,0 +1,20 @@
+name: Buildkit
+on: workflow_call
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-tests
+      - uses: actions/setup-go@v6.0.0
+        with:
+          go-version-file: tests/fixtures/native/runtime/go.mod
+          cache: false
+      - run: pytest tools/buildkit/tests/ -m 'not behavioral'
+      - name: Run marketplace tests that compile the disposable runtime
+        run: pytest tests/ --ignore=tests/plugins -m 'native_compiler and not behavioral'

@@ -108,14 +108,18 @@ make test-static      # test a fresh temporary render
 ```
 
 Native packaging tests also need the exact Go patch declared in
-`tests/fixtures/native/runtime/go.mod`. Product plugins do not opt in until they
-contain `runtime/go.mod`. The fixture is test-only and does not change installed
-nstack commands. See [native build verification](ai_docs/release-workflow.md#verify-native-packaging)
+`tests/fixtures/native/runtime/go.mod`. The nstack suite uses its own
+`src/plugins/nstack/runtime/go.mod` once that runtime exists, not the fixture's
+pin. The fixture is test-only and does not change installed nstack commands.
+See [native build verification](ai_docs/release-workflow.md#verify-native-packaging)
 for an isolated render and the remaining platform gates.
 
-`make test-static-no-go` validates sources and runs static tests except cases
-marked `native_compiler`. Exact unrelated-release CI uses this target without
-provisioning Go. Ordinary CI and nstack releases keep `make test-static`.
+CI always checks the marketplace as a whole, then runs the buildkit and plugin
+workflows affected by the changed paths. Plugin-specific tests live in
+`tests/plugins/<plugin>/`; buildkit tests live in `tools/buildkit/tests/`.
+Shared buildkit or harness changes run every suite. The `test-static` required
+check aggregates their results. `make test-static` still runs everything locally;
+`make test-static-no-go` excludes only compiler-dependent static tests.
 
 **`dist/` and the root registry files are release-owned.** Ordinary PRs cannot change their content, paths, or modes. To change a skill, agent, or manifest:
 

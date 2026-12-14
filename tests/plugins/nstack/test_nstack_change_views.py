@@ -1,6 +1,6 @@
 import pytest
 
-from test_nstack import HARNESSES, plugin_dir
+from tests.plugins.nstack.test_nstack import HARNESSES, plugin_dir
 
 
 @pytest.mark.parametrize("harness", HARNESSES)

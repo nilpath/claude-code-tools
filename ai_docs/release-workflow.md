@@ -43,8 +43,18 @@ The low-level `nilpath-build check` compares all committed output with a full
 fresh build. It is not the ordinary PR gate or a per-plugin release check.
 Likewise, `make build` is a full render, not the release command.
 
-CI validates the PR title, checks generated paths in a separate step, and runs
-static tests. The guard covers `dist/`, `.claude-plugin/marketplace.json`,
+CI validates the PR title, checks generated paths, and runs common static tests
+on every PR. `tools/ci_suites.py` selects additional suites from the changed
+paths, including both sides of renames. Each plugin has a callable workflow
+under `.github/workflows/` and tests under `tests/plugins/<plugin>/`. Buildkit
+has its own workflow. Changes to git-tools or documentation sources also run
+engineering-workflow, which uses both. Shared renderer, harness, test setup,
+or unknown paths select all suites; a manual run selects all suites too.
+The required `test-static` job fails if a selected suite fails, is cancelled,
+or does not run. Do not register the individual, intentionally skippable
+workflows as required checks.
+
+The generated-file guard covers `dist/`, `.claude-plugin/marketplace.json`,
 `.agents/plugins/marketplace.json`, and `.github/plugin/marketplace.json`.
 It rejects additions, deletions, renames, content changes, and mode changes.
 
@@ -225,7 +235,7 @@ Run the targeted checks:
 ```sh
 PYTHONPATH="$PWD/tools/buildkit/src:$PWD/tests" \
   "${VENV:-$HOME/.virtualenvs/nilpath-marketplace}/bin/python" -m pytest \
-  tools/buildkit/tests/test_buildkit.py tests/test_build_drift.py tests/test_simple_release.py -q
+  tools/buildkit/tests/test_buildkit.py tests/plugins/nstack/test_nstack_native.py tests/test_simple_release.py -q
 ```
 
 The native tests rebuild the same Git revision in an ordinary checkout and a
@@ -241,22 +251,17 @@ previously promoted native files.
 Trusted workflow jobs query `tools/prepare_release.py --native-go-version` with
 the captured base and head SHAs. The command validates the release request and
 reads only the selected module's pin from the protected base as Git data.
-`actions/setup-go` runs only when that query returns a pin. Ordinary static CI
-provisions the fixture's compiler for packaging tests. Only successful protected
-`--check` validation can emit the `no-go-release` job output. It does so only for
-a plugin other than nstack with no runtime module in the protected base.
-That exact unrelated release runs `make test-static-no-go` without Go. It validates
-sources and runs the static suite except cases marked `native_compiler`. The
-shared test preview renders every plugin without compiling Go. In the full
-suite, a separate `native_compiler` test builds the current repository sources
-and checks the selector and target executables in each installation of an
-opted-in plugin. It skips only when no plugin declares a native runtime.
-Compiler-free native checks, including missing-compiler, version-mismatch, and
-selector failures, remain selected.
-Ordinary changes, nstack releases, native releases,
-missing classifications, failed validation, push events, and manual workflow
-runs keep the complete static suite and compiler provisioning. A release-shaped
-branch name alone never reduces checks.
+`actions/setup-go` runs in exact release verification only when that query
+returns a pin. A successful protected `--check` is the only exception to the
+generated-file guard. Selecting static suites by path does not grant that
+exception or affect what can be released.
+
+The common static suite renders a temporary tree without compiling Go. The
+buildkit workflow uses the fixture's `go.mod` for packaging and native release
+reconstruction tests. The nstack workflow uses the **product** `go.mod` when it
+exists and tests the resulting executables. It does not install Go when nstack
+has no runtime. An unrelated plugin release runs its affected suites without
+provisioning either toolchain.
 
 Local tests do not certify another runner, client installation, or target.
 Before cutover, compare cold builds on two independent runner environments by
