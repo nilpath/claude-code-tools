@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -338,7 +339,7 @@ func (s settings) configure(path string, expected *string) (object, error) {
 	res["mode"], res["applied"] = "apply", true
 	return res, nil
 }
-func (s settings) record(id string, seat int, status, evidence string) (object, error) {
+func (s settings) record(id, number, status, evidence string) (object, error) {
 	r, ok := roles[id]
 	if !ok {
 		return nil, issue("unknown_role", "Unknown role '"+id+"'.", "Use a role id from the roles command.")
@@ -352,8 +353,9 @@ func (s settings) record(id string, seat int, status, evidence string) (object, 
 		return nil, err
 	}
 	seats, _ := s.effective(o, r)
-	if seat < 1 || seat > len(seats) {
-		return nil, issue("unknown_seat", fmt.Sprintf("%s has %d seat(s); seat %d does not exist.", id, len(seats), seat), "")
+	seat, err := strconv.Atoi(number)
+	if err != nil || seat < 1 || seat > len(seats) {
+		return nil, issue("unknown_seat", fmt.Sprintf("%s has %d seat(s); seat %s does not exist.", id, len(seats), number), "")
 	}
 	st.Verification[s.key(r, seat)] = object{"status": status, "evidence": evidence, "fingerprint": fingerprint(s.id, id, seat, seats[seat-1]), "recorded_at": time.Now().UTC().Format("2006-01-02T15:04:05-07:00")}
 	text, err := stateText(st)

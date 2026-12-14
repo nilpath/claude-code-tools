@@ -388,13 +388,35 @@ def test_verification_is_recorded_and_invalidated_by_a_model_change(env):
     assert status["roles"]["implementer"]["seats"][0]["runtime_verification"] == "unverified"
 
 
-def test_verification_accepts_whitespace_padded_seat(env):
+@pytest.mark.parametrize("seat", [" 1", "0_1", "１", "\u2003+٠_𝟙\u00a0"])
+def test_verification_accepts_decimal_seat_spellings(env, seat):
     helper = installed("copilot")
-    _, result = run(helper, env, "record-verification", "--role", "implementer", "--seat", " 1",
+    _, result = run(helper, env, "record-verification", "--role", "implementer", "--seat", seat,
                     "--status", "verified", "--evidence", "synthetic observation")
     assert result["seat"] == 1
     _, status = run(helper, env, "status")
     assert status["roles"]["implementer"]["seats"][0]["runtime_verification"] == "verified"
+
+
+@pytest.mark.parametrize("seat", ["_1", "1_", "0__1", "²", "0x1", "１" * 4301],
+                         ids=["leading-separator", "trailing-separator", "double-separator",
+                              "nondecimal-digit", "hex", "too-many-digits"])
+def test_verification_rejects_invalid_decimal_seat(env, seat):
+    p = invoke(installed("copilot"), env, "record-verification", "--role", "implementer", "--seat", seat,
+               "--status", "verified", "--evidence", "synthetic observation")
+    assert p.returncode == 2 and not p.stdout
+    assert f"argument --seat: invalid int value: {seat!r}" in p.stderr
+    assert snapshot(env["home"]) == {}
+
+
+@pytest.mark.parametrize("seat,expected", [("-١", "-1"), ("０_３", "3"), ("9" * 30, "9" * 30)])
+def test_verification_reports_out_of_range_decimal_seat(env, seat, expected):
+    _, result = run(installed("copilot"), env, "record-verification", "--role", "implementer", "--seat", seat,
+                    "--status", "verified", "--evidence", "synthetic observation", expect=1)
+    issue = result["errors"][0]
+    assert issue["code"] == "unknown_seat"
+    assert issue["message"] == f"implementer has 1 seat(s); seat {expected} does not exist."
+    assert snapshot(env["home"]) == {}
 
 
 @pytest.mark.parametrize("args,code,stream,fragment", [

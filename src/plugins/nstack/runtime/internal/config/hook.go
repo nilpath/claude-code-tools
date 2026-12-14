@@ -82,7 +82,7 @@ func (h harness) classify(args object) (*managedCall, string) {
 	if !ok {
 		return nil, fmt.Sprintf("Unknown nstack role '%s'. Known roles: %s.", id, strings.Join(roleIDs, ", "))
 	}
-	if len(number) > 4300 {
+	if len(number) > maxDecimalDigits {
 		return nil, "nstack marker seat is too large to be a seat number."
 	}
 	number = strings.TrimLeft(number, "0")

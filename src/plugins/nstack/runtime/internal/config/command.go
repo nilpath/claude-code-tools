@@ -6,8 +6,8 @@ import (
 	"io"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
+	"unicode"
 )
 
 var commands = []string{"roles", "status", "configure", "record-verification", "hook", "session-start", "post-tool-failure"}
@@ -54,21 +54,65 @@ func help(command string) string {
 	return text + "  -h, --help         show this help message and exit"
 }
 
-var negativeNumber = regexp.MustCompile(`^-(?:[0-9]+|[0-9]*\.[0-9]+)$`)
+var negativeNumber = regexp.MustCompile(`^-(?:\p{Nd}+|\p{Nd}*\.\p{Nd}+)\n?$`)
 
 func optionWord(s string) bool {
 	return len(s) > 1 && s[0] == '-' && !negativeNumber.MatchString(s) && !strings.Contains(s, " ")
 }
 
+const maxDecimalDigits = 4300 // CPython's default limit, including leading zeroes.
+
+// Keep the canonical decimal text until the role's seat range is known:
+// a valid Python integer may be too large for a machine int.
+func decimalInteger(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	negative := strings.HasPrefix(s, "-")
+	if negative || strings.HasPrefix(s, "+") {
+		s = s[1:]
+	}
+	var digits strings.Builder
+	afterDigit := false
+	for _, r := range s {
+		if r == '_' && afterDigit {
+			afterDigit = false
+			continue
+		}
+		if !unicode.IsDigit(r) || digits.Len() == maxDecimalDigits {
+			return "", false
+		}
+		if r > '9' {
+			// Unicode Nd digits are contiguous groups of ten, including
+			// adjacent groups for different mathematical styles.
+			start := r
+			for unicode.IsDigit(start - 1) {
+				start--
+			}
+			r = '0' + (r-start)%10
+		}
+		digits.WriteByte(byte(r))
+		afterDigit = true
+	}
+	if !afterDigit {
+		return "", false
+	}
+	number := strings.TrimLeft(digits.String(), "0")
+	if number == "" {
+		return "0", true
+	}
+	if negative {
+		return "-" + number, true
+	}
+	return number, true
+}
+
 type options struct {
 	command string
 	values  map[string]string
-	seat    int
 	help    bool
 }
 
 func parse(argv []string) (options, error) {
-	opt := options{values: map[string]string{}, seat: 1}
+	opt := options{values: map[string]string{"--seat": "1"}}
 	var required, allowed, extra []string
 	for i := 0; i < len(argv); i++ {
 		if argv[i] == "--" && opt.command != "" {
@@ -140,14 +184,14 @@ func parse(argv []string) (options, error) {
 			}
 			value = argv[i]
 		}
-		opt.values[name] = value
 		if name == "--seat" {
-			n, err := strconv.Atoi(strings.TrimSpace(value))
-			if err != nil {
-				return opt, fmt.Errorf("argument --seat: invalid int value: '%s'", value)
+			number, ok := decimalInteger(value)
+			if !ok {
+				return opt, fmt.Errorf("argument --seat: invalid int value: %s", reprString(value))
 			}
-			opt.seat = n
+			value = number
 		}
+		opt.values[name] = value
 		if name == "--status" && value != "verified" && value != "failed" {
 			return opt, fmt.Errorf("argument --status: invalid choice: '%s' (choose from 'verified', 'failed')", value)
 		}
@@ -235,7 +279,7 @@ func Run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 				}
 				res, err = s.configure(opt.values["--input"], expected)
 			case "record-verification":
-				res, err = s.record(opt.values["--role"], opt.seat, opt.values["--status"], opt.values["--evidence"])
+				res, err = s.record(opt.values["--role"], opt.values["--seat"], opt.values["--status"], opt.values["--evidence"])
 			}
 		}
 	}
