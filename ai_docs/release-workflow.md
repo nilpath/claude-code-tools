@@ -225,7 +225,7 @@ Run the targeted checks:
 ```sh
 PYTHONPATH="$PWD/tools/buildkit/src:$PWD/tests" \
   "${VENV:-$HOME/.virtualenvs/nilpath-marketplace}/bin/python" -m pytest \
-  tools/buildkit/tests/test_buildkit.py tests/test_simple_release.py -q
+  tools/buildkit/tests/test_buildkit.py tests/test_build_drift.py tests/test_simple_release.py -q
 ```
 
 The native tests rebuild the same Git revision in an ordinary checkout and a
@@ -246,10 +246,11 @@ provisions the fixture's compiler for packaging tests. Only successful protected
 `--check` validation can emit the `no-go-release` job output. It does so only for
 a plugin other than nstack with no runtime module in the protected base.
 That exact unrelated release runs `make test-static-no-go` without Go. It validates
-sources and runs the static suite except cases marked `native_compiler`, which
-invoke Go to compile or inspect a native fixture. This target sets the test-only
-`NILPATH_TEST_NO_GO=1` mode so its preview excludes compilation, including when
-nstack has a pending runtime. Ordinary previews retain native opt-ins.
+sources and runs the static suite except cases marked `native_compiler`. The
+shared test preview renders every plugin without compiling Go. In the full
+suite, a separate `native_compiler` test builds the current repository sources
+and checks the selector and target executables in each installation of an
+opted-in plugin. It skips only when no plugin declares a native runtime.
 Compiler-free native checks, including missing-compiler, version-mismatch, and
 selector failures, remain selected.
 Ordinary changes, nstack releases, native releases,

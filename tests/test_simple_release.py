@@ -533,11 +533,10 @@ def test_ci_release_route_executes_applicable_static_cases(tmp_path, classificat
     shutil.copytree(ROOT / "src", tmp_path / "src")
     shutil.copy(ROOT / "pyproject.toml", tmp_path / "pyproject.toml")
     write(tmp_path, "tests/test_selection.py", """
-import os
 import pytest
 
 def test_static():
-    assert os.environ.get("NILPATH_TEST_NO_GO", "") == os.environ["EXPECTED_NO_GO"]
+    pass
 
 @pytest.mark.behavioral
 def test_behavioral_case():
@@ -553,13 +552,11 @@ def test_native_without_compiler():
 def test_compiler_case():
     pass
 """)
-    environment = {**os.environ, "EXPECTED_NO_GO": "1" if no_go else ""}
-    environment.pop("NILPATH_TEST_NO_GO", None)
     result = subprocess.run(
         ["make", "-f", str(ROOT / "Makefile"), target,
          f"VENV={sys.prefix}", f"PYTEST={sys.executable} -m pytest",
          f"PYTHONPATH={ROOT / 'tools/buildkit/src'}"],
-        cwd=tmp_path, env=environment, capture_output=True, text=True,
+        cwd=tmp_path, capture_output=True, text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "test_static PASSED" in result.stdout
@@ -573,7 +570,7 @@ def test_compiler_case():
         assert "test_compiler_case PASSED" in result.stdout
 
 
-def test_preview_disables_native_only_in_explicit_no_go_mode(tmp_path):
+def test_shared_preview_renders_pending_runtime_without_go(tmp_path):
     shutil.copytree(ROOT / "src", tmp_path / "src")
     write(tmp_path, "tests/paths.py", (ROOT / "tests/paths.py").read_text())
     write(tmp_path, "src/plugins/nstack/runtime/go.mod", "module pending\n\ngo 1.27.1\n")
@@ -584,17 +581,12 @@ def test_preview_disables_native_only_in_explicit_no_go_mode(tmp_path):
     )
     environment = {
         **os.environ, "PATH": str(tmp_path / "no tools"),
-        "PYTHONPATH": str(ROOT / "tools/buildkit/src"), "NILPATH_TEST_NO_GO": "1",
+        "PYTHONPATH": str(ROOT / "tools/buildkit/src"),
     }
-    reduced = subprocess.run([sys.executable, "-c", code], cwd=tmp_path,
-                             env=environment, capture_output=True, text=True)
-    assert reduced.returncode == 0, reduced.stderr
-    assert json.loads(reduced.stdout)["name"] == "nstack"
-    del environment["NILPATH_TEST_NO_GO"]
-    full = subprocess.run([sys.executable, "-c", code], cwd=tmp_path,
-                          env=environment, capture_output=True, text=True)
-    assert full.returncode == 1
-    assert "Native build requires Go 1.27.1" in full.stderr
+    result = subprocess.run([sys.executable, "-c", code], cwd=tmp_path,
+                            env=environment, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["name"] == "nstack"
 
 
 def test_nstack_release_without_runtime_still_requires_full_ci(repo, tmp_path):

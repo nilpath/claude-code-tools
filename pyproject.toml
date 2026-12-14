@@ -15,5 +15,5 @@ testpaths = ["tests"]
 pythonpath = ["tests"]
 markers = [
     "behavioral: tests that invoke Claude CLI (require API access and incur cost)",
-    "native_compiler: tests that invoke Go to compile or inspect a native fixture",
+    "native_compiler: tests that use Go to compile or inspect native runtimes",
 ]

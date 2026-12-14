@@ -1,6 +1,5 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import os
 
 from buildkit.build import build
 
@@ -8,7 +7,7 @@ ROOT = Path(__file__).parent.parent
 
 _preview = TemporaryDirectory(prefix="nilpath-tests-")
 RENDERED_ROOT = Path(_preview.name)
-build(ROOT, out_root=RENDERED_ROOT, native=set() if os.environ.get("NILPATH_TEST_NO_GO") == "1" else None)
+build(ROOT, out_root=RENDERED_ROOT, native=set())
 CLAUDE_PLUGINS_DIR = RENDERED_ROOT / "dist" / "claude" / "plugins"
 PLUGIN_DIRS = sorted(p for p in CLAUDE_PLUGINS_DIR.iterdir() if p.is_dir())
 

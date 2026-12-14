@@ -24,7 +24,7 @@ test-static: check
 	$(PYTEST) tests/ tools/buildkit/tests/ -m "not behavioral" -v
 
 test-static-no-go: check
-	NILPATH_TEST_NO_GO=1 $(PYTEST) tests/ tools/buildkit/tests/ -m "not behavioral and not native_compiler" -v
+	$(PYTEST) tests/ tools/buildkit/tests/ -m "not behavioral and not native_compiler" -v
 
 test-behavioral:
 	$(PYTEST) tests/test_behavioral.py -m behavioral -v -n auto
