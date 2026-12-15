@@ -919,8 +919,15 @@ def test_shipping_keeps_the_approved_landing_gate_and_native_helpers(harness):
     for reference in ("watch-pr.md", "sign-off.md"):
         assert (flow / "references" / reference).resolve() in targets
     assert "Read the [sign-off contract](../references/sign-off.md) before preparation or implementation." in document
+    schedule = {
+        "claude": "the native `/loop` command in dynamic mode",
+        "copilot": "the native `/every` or `/schedule` capability",
+        "codex": "the host's exposed native recurring-automation capability",
+    }[harness]
     assert (
-        "**Landing gate.** Report the verified run, its ceiling, each verdict with its head SHA, "
+        f"**Landing gate.** First confirm the host can provide {schedule} for step 5. "
+        "If it cannot, report the verified run and stop without merging. "
+        "Report the verified run, its ceiling, each verdict with its head SHA, "
         "and any draft that lowered the ceiling. Wait for the operator's go. One go covers the run. "
         "The go covers the run's patches as reported. A PR whose patch changed needs a new verdict and a new go."
     ) in document
@@ -937,7 +944,7 @@ def test_shipping_keeps_the_approved_landing_gate_and_native_helpers(harness):
         "Before each merge, confirm its checks are green and its head is the verdict SHA, "
         "or a head this step pushed whose verdict survives step 3's patch-id rule."
     ) in document
-    assert "`gh pr merge <pr> --squash`" in document
+    assert "`gh pr merge <pr> --squash --match-head-commit <sha>`, where `<sha>` is the head you just confirmed." in document
     assert "push with `--force-with-lease`" in document
     assert "each a fresh `nstack-agent` on the `judgment` role in its own worktree at the PR head" in document
     assert {
@@ -945,11 +952,10 @@ def test_shipping_keeps_the_approved_landing_gate_and_native_helpers(harness):
         "copilot": "launched with the task tool with agent type `nstack:nstack-agent`, `[nstack role=judgment]` at the start of the description, and the brief as the prompt",
         "codex": "launched with `spawn_agent` with `agent_type` `nstack-agent` and a `message` that starts with `[nstack role=judgment]`, followed by the brief",
     }[harness] in document
-    assert {
-        "claude": "under the native `/loop` command in dynamic mode",
-        "copilot": "under the native `/every` or `/schedule` capability",
-        "codex": "under the host's exposed native recurring-automation capability",
-    }[harness] in document
+    assert f"under {schedule}" in document
+    skill = (flow / "SKILL.md").read_text()
+    assert "Nothing merges before an independent per-PR verdict and the landing gate" in skill
+    assert "Nothing gets armed" not in skill
     for forbidden in ("--auto", "cursor-team-kit", "Cursor cloud agent", "scripts/watch-pr/watch-pr"):
         assert forbidden not in document
     sign_off = (flow / "references" / "sign-off.md").read_text()
