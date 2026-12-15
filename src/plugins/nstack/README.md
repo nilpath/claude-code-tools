@@ -4,7 +4,7 @@ A portable engineering backbone for Claude Code, GitHub Copilot CLI, and Codex, 
 
 The coordinator provides sixteen native playbooks, including bounded PR monitoring, experiments, dependency-aware execution, recovery, and exact-target cleanup. Product changes still require a proposal and user approval unless an explicit scoped grant covers autonomous implementation.
 
-The explicit coordinator selects a method from its [complete playbook index](skills/nstack-flow/SKILL.md#playbooks), grounds the work, obtains needed authority, delegates bounded units, and verifies actual results. Product delivery stays draft-only outside Shipping. Planning, experiments, monitoring and recovery have their own honest stopping points.
+The explicit coordinator selects a method from its [complete playbook index](skills/nstack-flow/SKILL.md#playbooks), grounds the work, obtains needed authority, delegates bounded units, and verifies actual results. Product delivery stays draft-only. Shipping lands only pull requests the operator has marked ready. Planning, experiments, monitoring and recovery have their own honest stopping points.
 
 ## Skills
 

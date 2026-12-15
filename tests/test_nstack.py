@@ -896,7 +896,7 @@ def test_expanded_methods_keep_one_index_and_shared_owners(harness):
         document = (flow / "playbooks" / name).read_text()
         assert not re.search(r"\bgh pr ready\b", document)
         if name != "shipping.md":
-            assert not re.search(r"\bgh pr merge\b", document)
+            assert not re.search(r"\b(?:gh|origin) pr merge\b", document)
         assert not re.search(r"\bgit (?:reset --hard|push --force)\b", document)
         assert "grok-" not in document
         if harness != "claude":
@@ -921,8 +921,10 @@ def test_shipping_keeps_the_approved_landing_gate_and_native_helpers(harness):
     assert "Read the [sign-off contract](../references/sign-off.md) before preparation or implementation." in document
     assert (
         "**Landing gate.** Report the verified run, its ceiling, each verdict with its head SHA, "
-        "and any draft that lowered the ceiling. Wait for the operator's go. One go covers the run."
+        "and any draft that lowered the ceiling. Wait for the operator's go. One go covers the run. "
+        "The go covers the run's patches as reported. A PR whose patch changed needs a new verdict and a new go."
     ) in document
+    assert document.index("3. **Re-check") < document.index("**Landing gate.**") < document.index("4. **Land bottom-up")
     assert (
         "The post names the head and parent SHAs the verdict covers, each scenario it ran "
         "with the outcome, and what it did not check. Post text only."
@@ -931,7 +933,10 @@ def test_shipping_keeps_the_approved_landing_gate_and_native_helpers(harness):
         "A draft PR ends the run the same way a missing verdict does, because marking ready "
         "stays the operator's action."
     ) in document
-    assert "Confirm the head still matches the verdict SHA and its checks are green before each merge." in document
+    assert (
+        "Before each merge, confirm its checks are green and its head is the verdict SHA, "
+        "or a head this step pushed whose verdict survives step 3's patch-id rule."
+    ) in document
     assert "`gh pr merge <pr> --squash`" in document
     assert "push with `--force-with-lease`" in document
     assert "each a fresh `nstack-agent` on the `judgment` role in its own worktree at the PR head" in document
@@ -947,6 +952,12 @@ def test_shipping_keeps_the_approved_landing_gate_and_native_helpers(harness):
     }[harness] in document
     for forbidden in ("--auto", "cursor-team-kit", "Cursor cloud agent", "scripts/watch-pr/watch-pr"):
         assert forbidden not in document
+    sign_off = (flow / "references" / "sign-off.md").read_text()
+    assert "A session grant or autonomy waiver does not replace the landing gate." in sign_off
+    assert "outside Shipping's landing clause" not in sign_off
+    publication = (flow / "playbooks" / "opening-a-pr.md").read_text()
+    assert "Inside Shipping, follow `playbooks/shipping.md` step 4." in publication
+    assert "Marking ready, merging and auto-merge remain manual" not in (ROOT / "README.md").read_text()
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
