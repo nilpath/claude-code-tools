@@ -127,7 +127,7 @@ def test_inventory(harness):
         assert (root / agent).is_file()
     coordinator = root / "skills" / "nstack-flow"
     routes = routed_playbooks((coordinator / "SKILL.md").read_text())
-    assert len(routes) == 15 and len(routes) == len(set(routes))
+    assert len(routes) == 16 and len(routes) == len(set(routes))
     assert {p.name for p in (coordinator / "playbooks").iterdir()} == set(routes)
     source = ROOT / "src" / "plugins" / "nstack" / "skills" / "nstack-flow"
     authored = {p.name.removesuffix(".j2") for p in (source / "playbooks").iterdir()}
@@ -549,6 +549,7 @@ def test_converted_helpers_use_only_stdlib_and_run_without_site_packages(harness
         ("multi-phase-plan.md", "check-plan.md"),
         ("orchestrate.md", "orch.md"),
         ("babysit.md", "watch-pr.md"),
+        ("shipping.md", "watch-pr.md"),
     ):
         path = flow / "playbooks" / playbook
         targets = {(path.parent / link).resolve() for link in LINK_RE.findall(path.read_text())}
@@ -865,8 +866,8 @@ def test_expanded_methods_keep_one_index_and_shared_owners(harness):
     flow = skills / "nstack-flow"
     text = (flow / "SKILL.md").read_text()
     routes = routed_playbooks(text)
-    assert routes[:7] == [
-        "pause-safely.md", "session-pickup.md", "babysit.md", "opening-a-pr.md",
+    assert routes[:8] == [
+        "pause-safely.md", "session-pickup.md", "babysit.md", "shipping.md", "opening-a-pr.md",
         "worktree-cleanup.md", "multi-phase-plan.md", "orchestrate.md",
     ]
     assert "do not override a supported method" in text
@@ -893,7 +894,9 @@ def test_expanded_methods_keep_one_index_and_shared_owners(harness):
         assert "references/delivery.md" not in document.read_text(), document
     for name in routes:
         document = (flow / "playbooks" / name).read_text()
-        assert not re.search(r"\bgh pr (?:ready|merge)\b", document)
+        assert not re.search(r"\bgh pr ready\b", document)
+        if name != "shipping.md":
+            assert not re.search(r"\b(?:gh|origin) pr merge\b", document)
         assert not re.search(r"\bgit (?:reset --hard|push --force)\b", document)
         assert "grok-" not in document
         if harness != "claude":
@@ -905,6 +908,62 @@ def test_expanded_methods_keep_one_index_and_shared_owners(harness):
     assert "../nstack-flow/playbooks/hillclimb.md" in benchmark
     assert "**Opening a PR** playbook" not in benchmark
     assert "../nstack-flow/playbooks/opening-a-pr.md" in benchmark
+
+
+@pytest.mark.parametrize("harness", HARNESSES)
+def test_shipping_keeps_the_approved_landing_gate_and_native_helpers(harness):
+    flow = plugin_dir(harness) / "skills" / "nstack-flow"
+    path = flow / "playbooks" / "shipping.md"
+    document = path.read_text()
+    targets = {(path.parent / link).resolve() for link in LINK_RE.findall(document)}
+    for reference in ("watch-pr.md", "sign-off.md"):
+        assert (flow / "references" / reference).resolve() in targets
+    assert "Read the [sign-off contract](../references/sign-off.md) before preparation or implementation." in document
+    schedule = {
+        "claude": "the native `/loop` command in dynamic mode",
+        "copilot": "the native `/every` or `/schedule` capability",
+        "codex": "the host's exposed native recurring-automation capability",
+    }[harness]
+    assert (
+        f"**Landing gate.** First confirm the host can provide {schedule} for step 5. "
+        "If it cannot, report the verified run and stop without merging. "
+        "Report the verified run, its ceiling, each verdict with its head SHA, "
+        "and any draft that lowered the ceiling. Wait for the operator's go. One go covers the run. "
+        "The go covers the run's patches as reported. A PR whose patch changed needs a new verdict and a new go."
+    ) in document
+    assert document.index("3. **Re-check") < document.index("**Landing gate.**") < document.index("4. **Land bottom-up")
+    assert (
+        "The post names the head and parent SHAs the verdict covers, each scenario it ran "
+        "with the outcome, and what it did not check. Post text only."
+    ) in document
+    assert (
+        "A draft PR ends the run the same way a missing verdict does, because marking ready "
+        "stays the operator's action."
+    ) in document
+    assert (
+        "Before each merge, confirm its checks are green and its head is the verdict SHA, "
+        "or a head this step pushed whose verdict survives step 3's patch-id rule."
+    ) in document
+    assert "`gh pr merge <pr> --squash --match-head-commit <sha>`, where `<sha>` is the head you just confirmed." in document
+    assert "push with `--force-with-lease`" in document
+    assert "each a fresh `nstack-agent` on the `judgment` role in its own worktree at the PR head" in document
+    assert {
+        "claude": 'launched with `Agent(subagent_type="nstack:implementation:nstack-agent")` with `[nstack role=judgment]` at the start of `description` and the brief as `prompt`',
+        "copilot": "launched with the task tool with agent type `nstack:nstack-agent`, `[nstack role=judgment]` at the start of the description, and the brief as the prompt",
+        "codex": "launched with `spawn_agent` with `agent_type` `nstack-agent` and a `message` that starts with `[nstack role=judgment]`, followed by the brief",
+    }[harness] in document
+    assert f"under {schedule}" in document
+    skill = (flow / "SKILL.md").read_text()
+    assert "Nothing merges before an independent per-PR verdict and the landing gate" in skill
+    assert "Nothing gets armed" not in skill
+    for forbidden in ("--auto", "cursor-team-kit", "Cursor cloud agent", "scripts/watch-pr/watch-pr"):
+        assert forbidden not in document
+    sign_off = (flow / "references" / "sign-off.md").read_text()
+    assert "A session grant or autonomy waiver does not replace the landing gate." in sign_off
+    assert "outside Shipping's landing clause" not in sign_off
+    publication = (flow / "playbooks" / "opening-a-pr.md").read_text()
+    assert "Inside Shipping, follow `playbooks/shipping.md` step 4." in publication
+    assert "Marking ready, merging and auto-merge remain manual" not in (ROOT / "README.md").read_text()
 
 
 @pytest.mark.parametrize("harness", HARNESSES)

@@ -2,9 +2,9 @@
 
 A portable engineering backbone for Claude Code, GitHub Copilot CLI, and Codex, adapted from [pstack](https://github.com/cursor/plugins/tree/dbf49813a39c1a5389c5e28cb8e4c1c2379e2454/pstack).
 
-The coordinator provides fifteen native playbooks, including bounded PR monitoring, experiments, dependency-aware execution, recovery, and exact-target cleanup. Product changes still require a proposal and user approval unless an explicit scoped grant covers autonomous implementation.
+The coordinator provides sixteen native playbooks, including bounded PR monitoring, experiments, dependency-aware execution, recovery, and exact-target cleanup. Product changes still require a proposal and user approval unless an explicit scoped grant covers autonomous implementation.
 
-The explicit coordinator selects a method from its [complete playbook index](skills/nstack-flow/SKILL.md#playbooks), grounds the work, obtains needed authority, delegates bounded units, and verifies actual results. Product delivery stays draft-only. Planning, experiments, monitoring and recovery have their own honest stopping points.
+The explicit coordinator selects a method from its [complete playbook index](skills/nstack-flow/SKILL.md#playbooks), grounds the work, obtains needed authority, delegates bounded units, and verifies actual results. Product delivery stays draft-only. Shipping lands only pull requests the operator has marked ready. Planning, experiments, monitoring and recovery have their own honest stopping points.
 
 ## Skills
 
@@ -45,7 +45,7 @@ Every nstack-agent role reads the full nstack-flow skill and its inline Principl
 
 The [coordinator's method index](skills/nstack-flow/SKILL.md#playbooks) is the single complete inventory. Playbooks are not separately invocable skills. Explicit intent selects the method before effort size or stepping away; unmatched work uses figure-it-out.
 
-Babysit can check or watch CI/reviews and execute covering-approved fixes. Observation does not waive sign-off or user action limits. Recurring work requires the host's real scheduling capability, not an assumed persistent chat. The coordinator never marks ready, merges, or enables auto-merge. User no-commit, no-push, no-PR, and local-only limits still apply.
+Babysit can check or watch CI/reviews and execute covering-approved fixes. Observation does not waive sign-off or user action limits. Recurring work requires the host's real scheduling capability, not an assumed persistent chat. The coordinator never marks ready or enables auto-merge. It merges only inside Shipping after an explicit request to land and confirmation at the landing gate. User no-commit, no-push, no-PR, and local-only limits still apply.
 
 [Opening a PR](skills/nstack-flow/playbooks/opening-a-pr.md) owns publication instructions. It preserves upstream's built-in PR-tool preference; the existing draft publisher is used only for the GitHub CLI publication path. No separate delivery guide or duplicate PR-body format is maintained.
 
@@ -137,7 +137,7 @@ The Python best-practices skill is an original summary linking to the Google Pyt
 
 `nstack-help` and its prompting and recipe references are adapted from [pstack's poteto-help](https://github.com/cursor/plugins/tree/8b3326d99fd4b993cb33a24dad8af03175c642c5/pstack/skills/poteto-help) at commit `8b3326d99fd4b993cb33a24dad8af03175c642c5` (pstack 0.15.30), under the same Lauren Tan MIT License below. Wording is retained where it applies; commands, setup, public source links, and the inventory match nstack's three clients and bundled playbooks. Unsupported pstack-only workflows are not offered.
 
-The twelve added procedures, bot-triage reference and Bash audit are copied from [poteto-mode](https://github.com/cursor/plugins/tree/8b3326d99fd4b993cb33a24dad8af03175c642c5/pstack/skills/poteto-mode) at that same pin (pstack 0.15.30, MIT copyright Lauren Tan 2026). The Python orchestration, PR-watch and plan-checking scripts translate its helpers under the same license. Copied instructions stay verbatim except for operator-approved substitutions and constraints; translated scripts use pinned behavioral fixtures, not a byte-identity claim. The one-time import audit is not a permanent CI gate. Older component provenance below remains unchanged.
+The thirteen added procedures, bot-triage reference and Bash audit are copied from [poteto-mode](https://github.com/cursor/plugins/tree/8b3326d99fd4b993cb33a24dad8af03175c642c5/pstack/skills/poteto-mode) at that same pin (pstack 0.15.30, MIT copyright Lauren Tan 2026). The Python orchestration, PR-watch and plan-checking scripts translate its helpers under the same license. Copied instructions stay verbatim except for operator-approved substitutions and constraints; translated scripts use pinned behavioral fixtures, not a byte-identity claim. The one-time import audit is not a permanent CI gate. Older component provenance below remains unchanged.
 
 nstack adapts workflows, prompts, and principles from pstack by Lauren Tan (poteto), and the deslop, control-cli, and control-ui skills from Cursor's cursor-team-kit. Both are published in [cursor/plugins](https://github.com/cursor/plugins) at commit `dbf49813a39c1a5389c5e28cb8e4c1c2379e2454` (pstack 0.15.23) under the MIT License. Most skill text is copied verbatim; nstack replaces Cursor-specific mechanics (the Task tool, model rule files, cloud workers) with its own launch tags and model hook. nstack is not affiliated with or endorsed by the pstack author or Cursor.
 

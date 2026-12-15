@@ -45,7 +45,7 @@ Code-changing workflows propose and stop for approval by default. The [sign-off 
 - Pre-answer what the agent would stop for, such as "don't ask me before committing".
 - Ask for a decision log to audit later.
 - Give an exit: "if you're truly stuck after a few hours, stop and write up why".
-- nstack still pauses for irreversible writes and stops delivery at a draft pull request; stepping away does not authorize a merge.
+- nstack still pauses for irreversible writes and stops delivery at a draft pull request unless explicitly asked to land through Shipping; stepping away does not authorize a merge.
 
 ## Steer in one line
 
