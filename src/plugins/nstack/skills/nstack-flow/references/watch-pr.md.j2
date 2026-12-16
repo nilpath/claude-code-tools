@@ -1,16 +1,18 @@
 # GitHub PR watcher
 
-[Script](../scripts/watch-pr/watch_pr.py). Read GitHub PR readiness for
-[Babysit](../playbooks/babysit.md). Requires Python 3.11+, `git` for inferred
-repository context, and an authenticated `gh`. It does not support Origin.
+[Installed launcher](../../../bin/nstack), command `watch-pr`. Read GitHub PR
+readiness for [Babysit](../playbooks/babysit.md). Requires an authenticated
+`gh` and `git` for inferred repository context, but neither Python nor Go.
+It does not support Origin.
 
 ## Run
 
-Resolve the installed nstack-flow script path and keep the project working
-directory. A single status pass is:
+Resolve `<helper>` to the absolute path of `../../bin/nstack` from this
+installation's nstack-flow skill directory. Keep the project working directory.
+A single status pass is:
 
 ```bash
-python3 "{% if harness == "claude" %}{{ skill_root }}{% else %}<nstack-flow skill directory>{% endif %}/scripts/watch-pr/watch_pr.py" --owner <owner> --repo <repo> --pr <number> --status-only --allow-draft
+"<helper>" watch-pr --owner <owner> --repo <repo> --pr <number> --status-only --allow-draft
 ```
 
 Use `--help` for the full options. Explicit owner/repo/PR values avoid inference
