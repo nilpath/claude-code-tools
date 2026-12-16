@@ -116,7 +116,7 @@ This is guidance, not an enforced pause or cancellation. It does not cancel inde
 
 ## Requirements and limits
 
-- The model hook and the `bin/nstack` commands in the helper table use a bundled executable selected by POSIX `sh` and `uname`. Neither Python nor Go is required for these commands. Previously saved plans that invoke `fetch_nstack_trunk.py` still need Python 3.11+ for that compatibility script.
+- The model hook and the `bin/nstack` commands in the helper table use a bundled executable selected by POSIX `sh` and `uname`. Neither Python nor Go is required for these commands. Before resuming a saved plan that calls `fetch_nstack_trunk.py`, update its command using the [installed fetch reference](skills/nstack-flow/references/fetch-nstack-trunk.md).
 - The orchestration helper supports Linux and macOS only. Other platforms stop before store mutation or PID liveness checks.
 - `git`, an authenticated `gh` CLI for GitHub operations, and optional `origin` for the existing orchestration forge path. The unchanged Bash worktree audit also uses `jq`, `rg`, Unix utilities and its existing platform-specific metadata probes.
 - **Codex:** trust nstack's plugin hook once with `/hooks`. Until then, nstack agents reply that the hook did not run, and delegation stops.

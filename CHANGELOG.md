@@ -2,6 +2,12 @@
 
 Component release notes are generated above the legacy boundary.
 
+## nstack/v0.4.1
+
+### Changed
+
+- Drop the Python fetch forwarder (#75) ([31e2548](https://github.com/nilpath/nilpath-marketplace/commit/31e254824106bdfa7545028350a241c96cdb4495))
+
 ## nstack/v0.4.0
 
 ### Added
