@@ -12,11 +12,11 @@ Requires an authenticated `gh`, but neither Python nor Go.
 
 The path is relative to `plugins/nstack/`, such as `skills/swarm/SKILL.md`. The
 file goes to stdout. Resolve the launcher relative to this installed skill, not
-the working directory. To resume an older saved plan without Python, replace
-only its fetch command prefix with the one above. Keep the harness, path,
-hostname and `main` ref unchanged. On a fetch failure, the command exits 1 and
-prints one JSON object to stderr. If a read fails, stop. Do not substitute
-another ref or a local copy.
+the working directory. If a saved plan calls `python3 ".../fetch_nstack_trunk.py"`,
+replace that part with the quoted launcher path above followed by `fetch-nstack-trunk`.
+Keep the harness, path, hostname and `main` ref unchanged. On a fetch failure,
+the command exits 1 and prints one JSON object to stderr. If a read fails,
+stop. Do not substitute another ref or a local copy.
 
 ## Fix bad credentials
 
