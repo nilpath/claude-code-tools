@@ -5,7 +5,6 @@ import re
 import shlex
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -66,16 +65,13 @@ def test_python_baseline(case, env):
 
 
 @pytest.mark.parametrize("harness", ["claude", "copilot", "codex"])
-def test_saved_python_prefix_and_rebound_installed_reference(harness, env):
-    root = native_plugin_dir(harness)
-    forwarder = root / "skills/nstack-flow/scripts/fetch_nstack_trunk.py"
+def test_installed_reference_fetches_without_python(harness, env):
     args = ["skills/swarm/SKILL.md", "--hostname", "forge.example.test"]
-    saved = run([sys.executable, "-I", "-S", forwarder, "--harness", harness, *args], env)
-    rebound = run([*installed_prefix(root), *args], env)
-    assert saved.returncode == rebound.returncode == 0
-    assert saved.stderr == rebound.stderr == b""
-    assert saved.stdout == rebound.stdout == b"rule\x00\xff\r\n"
-    assert calls(env) == 2 * [[
+    result = run([*installed_prefix(native_plugin_dir(harness)), *args], env)
+    assert result.returncode == 0
+    assert result.stderr == b""
+    assert result.stdout == b"rule\x00\xff\r\n"
+    assert calls(env) == [[
         "api", "--hostname", "forge.example.test",
         f"repos/nilpath/nilpath-marketplace/contents/dist/{harness}/plugins/nstack/skills/swarm/SKILL.md?ref=main",
         "-H", "Accept: application/vnd.github.raw+json", "", "", "eof",
