@@ -44,7 +44,7 @@ Installing does not start a workflow. `nstack-flow`, `setup-nstack`, and this he
 
 If cost is the worry, say where the tokens go and how to spend fewer. nstack spends extra tokens on subagents and review panels. Rerun `$setup-nstack` and pick cheaper models or lower supported effort. A role set to `inherit` runs on the chat's model. A shorter panel list runs fewer subagents, one for each entry, within the supported seat limits. Save `$nstack-flow` for work that needs rigor.
 
-nstack supports Claude Code, GitHub Copilot CLI, and Codex. Native Copilot use inside VS Code is unsupported; Copilot CLI in a VS Code terminal remains CLI usage. It needs Python 3.11+ for its model hook and setup. Read the README's requirements and limits before diagnosing a failed launch.
+nstack supports Claude Code, GitHub Copilot CLI, and Codex. Native Copilot use inside VS Code is unsupported; Copilot CLI in a VS Code terminal remains CLI usage. The model hook and setup use the bundled native executable; other workflow helpers still need Python 3.11+. Read the installed version's README requirements and limits before diagnosing a failed launch.
 
 Codex uses `$<skill-name>` rather than slash commands. If the hook is untrusted, delegation stops. Plugin-based hook loading is not yet verified; don't claim that configuration alone proves it works.
 
@@ -100,7 +100,7 @@ Not in nstack:
 
 - pstack-only skills and playbooks are not installed by nstack. Don't recommend an upstream command as if it shipped here.
 - Cursor's Custom Modes are not portable nstack features. nstack ships no scheduler of its own. Recurring wakeups use this client's native capability and instructions.
-- Marking ready, merging, and auto-merge remain manual. Publication ends as a draft pull request. Bounded PR babysitting is supported with observation, implementation, and external-action authority kept separate.
+- Marking ready and auto-merge remain manual. Merging remains manual outside [Shipping](../nstack-flow/playbooks/shipping.md). Publication ends as a draft pull request. Bounded PR babysitting is supported with observation, implementation, and external-action authority kept separate.
 
 ## Playbooks and principles
 

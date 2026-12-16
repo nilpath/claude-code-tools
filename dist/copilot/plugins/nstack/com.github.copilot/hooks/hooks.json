@@ -1,11 +1,10 @@
-
 {
   "version": 1,
   "hooks": {
     "sessionStart": [
       {
         "type": "command",
-        "bash": "if command -v pyenv \u003e/dev/null 2\u003e\u00261; then pyenv exec python3 \"$CLAUDE_PLUGIN_ROOT/com.github.copilot/hooks/nstack_config.py\" session-start; else python3 \"$CLAUDE_PLUGIN_ROOT/com.github.copilot/hooks/nstack_config.py\" session-start; fi || true",
+        "bash": "\"$CLAUDE_PLUGIN_ROOT/bin/nstack\" config session-start || true",
         "timeoutSec": 15
       }
     ],
@@ -13,14 +12,14 @@
       {
         "type": "command",
         "matcher": "task",
-        "bash": "if command -v pyenv \u003e/dev/null 2\u003e\u00261; then pyenv exec python3 \"$CLAUDE_PLUGIN_ROOT/com.github.copilot/hooks/nstack_config.py\" hook; else python3 \"$CLAUDE_PLUGIN_ROOT/com.github.copilot/hooks/nstack_config.py\" hook; fi || true",
+        "bash": "\"$CLAUDE_PLUGIN_ROOT/bin/nstack\" config hook || true",
         "timeoutSec": 15
       }
     ],
     "postToolUseFailure": [
       {
         "type": "command",
-        "bash": "if command -v pyenv \u003e/dev/null 2\u003e\u00261; then pyenv exec python3 \"$CLAUDE_PLUGIN_ROOT/com.github.copilot/hooks/nstack_config.py\" post-tool-failure; else python3 \"$CLAUDE_PLUGIN_ROOT/com.github.copilot/hooks/nstack_config.py\" post-tool-failure; fi",
+        "bash": "\"$CLAUDE_PLUGIN_ROOT/bin/nstack\" config post-tool-failure",
         "timeoutSec": 15
       }
     ]

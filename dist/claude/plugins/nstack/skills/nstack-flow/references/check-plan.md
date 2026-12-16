@@ -1,16 +1,15 @@
 # Plan checker
 
-[Script](../scripts/check_plan.py). Validate the checklist produced by
+[Installed launcher](../../../bin/nstack), command `check-plan`. Validate the checklist produced by
 [Multi-phase plan](../playbooks/multi-phase-plan.md) without executing it.
-Requires Python 3.11+, with no external Python packages.
+This command requires neither Python nor Go.
 
 ## Run
 
-Resolve the script from the installed nstack-flow directory. Keep the project
-working directory.
+Use the launcher from this installation. Keep the project working directory.
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/nstack-flow/scripts/check_plan.py" <plan.md>
+"${CLAUDE_PLUGIN_ROOT}/skills/nstack-flow/../../bin/nstack" check-plan <plan.md>
 ```
 
 The first argument is the plan path; additional arguments are ignored. This
@@ -33,7 +32,8 @@ contains accumulated `<file>:<line>: <problem>` diagnostics.
 | 1 | Validation problems found |
 | 2 | Missing plan path |
 
-File-read and unexpected runtime failures remain errors rather than validation
-results. Fix the reported problems and rerun before handing back the plan.
+A missing argument still prints the historical Python usage line for compatibility.
+A file-read failure prints the operating system error on stderr instead of a
+Python traceback; it produces no report. Fix the reported problems and rerun before handing back the plan.
 A passing result does not execute verification, prove dependency correctness
 or authorize implementation.

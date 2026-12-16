@@ -22,7 +22,7 @@ Depth stays at coordinator, track, worker. Author the track decomposition per pr
 
 #### Store layout
 
-Create `orchestrate/<project-slug>/` in the host-provided or operator-assigned artifact directory. Every file has exactly one writer. Owners publish facts, readers aggregate at read time. Follow the [bookkeeping helper reference](../references/orch.md) with that directory as `--store`; its command is written below as `orch`. Canonical plain TSV and JSON stay readable without the CLI.
+Create `orchestrate/<project-slug>/` in the host-provided or operator-assigned artifact directory. Every file has exactly one writer. Owners publish facts, readers aggregate at read time. Resolve the [bookkeeping helper reference](../references/orch.md) from the **installed nstack-flow directory**, even when reading this playbook from trunk. Use that installation's command prefix with the artifact directory as `--store`; below, `orch` means that command. Stop if the installed reference or executable is missing. Canonical plain TSV and JSON stay readable without the CLI.
 
 - `preferences.md` is the standing-orders register: numbered lines, one constraint each (model policy, stack shape and count, verification bar, forbidden paths, escalation policy). Paste it verbatim into every spawn and every resume. Directives decay across resumes, and each dropped one costs a human turn. When you catch yourself restating an instruction, append the line before you act (principle-encode-lessons-in-structure).
 - `overview.md` is the durable PR and issue DB. Append. Never rewrite wholesale per event.

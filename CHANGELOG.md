@@ -2,6 +2,37 @@
 
 Component release notes are generated above the legacy boundary.
 
+## nstack/v0.4.0
+
+### Added
+
+- Add shipping playbook ([9c047f3](https://github.com/nilpath/nilpath-marketplace/commit/9c047f390064d3b50024114777c797b9e81fc48d))
+
+- Add shipping playbook (#71) ([8f5fda6](https://github.com/nilpath/nilpath-marketplace/commit/8f5fda690f94fa2a10273144609e346873786908))
+
+- Package release-owned Go binaries (#62) ([17e89b6](https://github.com/nilpath/nilpath-marketplace/commit/17e89b6df17264b24d882ef64db20878f43437ca))
+
+- Port the config hook to Go (#63) ([adc4527](https://github.com/nilpath/nilpath-marketplace/commit/adc45277ad1e79f67082f067496398f2cea5f8ce))
+
+- Port thread replies to Go (#64) ([9ae7716](https://github.com/nilpath/nilpath-marketplace/commit/9ae7716515f73f0d4c34f638cb3071e54e18f72f))
+
+- Port trunk fetching to Go (#69) ([fbc8757](https://github.com/nilpath/nilpath-marketplace/commit/fbc8757c23671f5744e4f71e179eb2745deb463c))
+
+- Port the draft publisher to Go (#67) ([5a12cb4](https://github.com/nilpath/nilpath-marketplace/commit/5a12cb4a213be37b4eb9181cc2400f7b9522d2f5))
+
+- Port the orchestration CLI to Go (#65) ([8a86030](https://github.com/nilpath/nilpath-marketplace/commit/8a86030f8206a86379cc92f02b34638f62ba6058))
+
+- Port the read-only PR watcher to Go (#68) ([d81e12e](https://github.com/nilpath/nilpath-marketplace/commit/d81e12edc2e929d62f0be872df587d70d1a3cfc4))
+
+- Port plan checks to Go (#66) ([fe0d86c](https://github.com/nilpath/nilpath-marketplace/commit/fe0d86cd210e84241928c25a31a9662d975a1b0c))
+
+
+### Fixed
+
+- Close shipping authority gaps ([dd0ec49](https://github.com/nilpath/nilpath-marketplace/commit/dd0ec49ce9ffc5416e9ab9fcf322209b29e9ad36))
+
+- Pin shipping merges and check scheduling first ([fe201f6](https://github.com/nilpath/nilpath-marketplace/commit/fe201f683911fc2ae012a3cfe8ea2f15b47add9a))
+
 ## git-tools/v0.9.0
 
 ### Added

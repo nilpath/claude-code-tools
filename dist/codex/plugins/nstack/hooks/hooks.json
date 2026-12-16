@@ -1,4 +1,3 @@
-
 {
   "hooks": {
     "SessionStart": [
@@ -6,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if command -v pyenv \u003e/dev/null 2\u003e\u00261; then pyenv exec python3 \"$CLAUDE_PLUGIN_ROOT/hooks/nstack_config.py\" session-start; else python3 \"$CLAUDE_PLUGIN_ROOT/hooks/nstack_config.py\" session-start; fi || true",
+            "command": "\"$CLAUDE_PLUGIN_ROOT/bin/nstack\" config session-start || true",
             "timeout": 15
           }
         ]
@@ -18,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if command -v pyenv \u003e/dev/null 2\u003e\u00261; then pyenv exec python3 \"$CLAUDE_PLUGIN_ROOT/hooks/nstack_config.py\" hook; else python3 \"$CLAUDE_PLUGIN_ROOT/hooks/nstack_config.py\" hook; fi || true",
+            "command": "\"$CLAUDE_PLUGIN_ROOT/bin/nstack\" config hook || true",
             "timeout": 15
           }
         ]

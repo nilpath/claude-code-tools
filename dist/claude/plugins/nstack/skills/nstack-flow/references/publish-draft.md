@@ -1,21 +1,23 @@
 # GitHub draft publisher
 
-[Script](../scripts/publish_draft.py). Push the current branch and create or
-reuse its GitHub PR, then verify the head. Requires Python 3.11+, `git` and
-authenticated `gh`.
+[Installed launcher](../../../bin/nstack), command `publish-draft`. Push the
+current branch and create or reuse its GitHub PR, then verify the head.
+Requires `git` and authenticated `gh`, but not Python or Go.
 
 ## Run
 
 Use only when [Opening a PR](../playbooks/opening-a-pr.md) selects the GitHub
-CLI publication path. Resolve the installed script path and keep the project
-repository as the working directory. Write the prepared PR body outside it.
+CLI publication path. Resolve `<helper>` to the absolute path of
+`../../bin/nstack` from **this installation's nstack-flow skill directory**.
+Keep the project repository as the working directory. Write the prepared PR
+body outside it.
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/nstack-flow/scripts/publish_draft.py" --base <base> --title "<title>" --body-file <body-file>
+"<helper>" publish-draft --base <base> --title "<title>" --body-file <body-file>
 ```
 
 Use `--help` for the exact arguments. `--remote` selects the Git remote and
-defaults to `origin`. It is not the separate Origin forge CLI. The script uses
+defaults to `origin`. It is not the separate Origin forge CLI. The command uses
 the current `gh` repository and authentication context without switching them.
 
 The checkout must be on a feature branch, have the selected remote and a known
@@ -26,9 +28,10 @@ reported rather than silently included in a commit.
 
 ## Effects and result
 
-The script pushes without force, reuses an existing open same-repository PR
+The command pushes without force, reuses one open same-repository PR
 for this branch, or creates a new draft. It verifies the open PR's head against
-local HEAD. Existing non-draft PRs are not converted and can block publication.
+local HEAD. Multiple matches block publication. An existing non-draft PR
+stays non-draft; its receipt reports that state.
 An existing PR with a different base is reported, not silently retargeted.
 It never marks ready, merges, enables auto-merge or watches CI.
 

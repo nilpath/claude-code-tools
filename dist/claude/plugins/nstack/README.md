@@ -2,9 +2,9 @@
 
 A portable engineering backbone for Claude Code, GitHub Copilot CLI, and Codex, adapted from [pstack](https://github.com/cursor/plugins/tree/dbf49813a39c1a5389c5e28cb8e4c1c2379e2454/pstack).
 
-The coordinator provides fifteen native playbooks, including bounded PR monitoring, experiments, dependency-aware execution, recovery, and exact-target cleanup. Product changes still require a proposal and user approval unless an explicit scoped grant covers autonomous implementation.
+The coordinator provides sixteen native playbooks, including bounded PR monitoring, experiments, dependency-aware execution, recovery, and exact-target cleanup. Product changes still require a proposal and user approval unless an explicit scoped grant covers autonomous implementation.
 
-The explicit coordinator selects a method from its [complete playbook index](skills/nstack-flow/SKILL.md#playbooks), grounds the work, obtains needed authority, delegates bounded units, and verifies actual results. Product delivery stays draft-only. Planning, experiments, monitoring and recovery have their own honest stopping points.
+The explicit coordinator selects a method from its [complete playbook index](skills/nstack-flow/SKILL.md#playbooks), grounds the work, obtains needed authority, delegates bounded units, and verifies actual results. Product delivery stays draft-only. Shipping lands only pull requests the operator has marked ready. Planning, experiments, monitoring and recovery have their own honest stopping points.
 
 ## Skills
 
@@ -45,27 +45,27 @@ Every nstack-agent role reads the full nstack-flow skill and its inline Principl
 
 The [coordinator's method index](skills/nstack-flow/SKILL.md#playbooks) is the single complete inventory. Playbooks are not separately invocable skills. Explicit intent selects the method before effort size or stepping away; unmatched work uses figure-it-out.
 
-Babysit can check or watch CI/reviews and execute covering-approved fixes. Observation does not waive sign-off or user action limits. Recurring work requires the host's real scheduling capability, not an assumed persistent chat. The coordinator never marks ready, merges, or enables auto-merge. User no-commit, no-push, no-PR, and local-only limits still apply.
+Babysit can check or watch CI/reviews and execute covering-approved fixes. Observation does not waive sign-off or user action limits. Recurring work requires the host's real scheduling capability, not an assumed persistent chat. The coordinator never marks ready or enables auto-merge. It merges only inside Shipping after an explicit request to land and confirmation at the landing gate. User no-commit, no-push, no-PR, and local-only limits still apply.
 
 [Opening a PR](skills/nstack-flow/playbooks/opening-a-pr.md) owns publication instructions. It preserves upstream's built-in PR-tool preference; the existing draft publisher is used only for the GitHub CLI publication path. No separate delivery guide or duplicate PR-body format is maintained.
 
-The copied playbooks use standard-library Python translations of pstack's orchestration, PR-watch and plan-checking helpers, plus its unchanged Bash worktree audit. The three Python tools require no pip packages, Bun, Node.js or npm bootstrap. Orchestration keeps pstack's TSV/Markdown/JSON store and PID lock, not a separate SQLite accounting framework. Explicitly assigned program coordinators may launch child coordinators using inherited scope and existing configured roles. Playbook copies retain upstream content except for the operator-approved substitutions below.
+The copied playbooks use native helpers for orchestration bookkeeping, PR watching, and plan checking. None needs Python or Go on the user's path. The Bash worktree audit is unchanged. Orchestration keeps pstack's TSV/Markdown/JSON store and PID lock. Explicitly assigned program coordinators may launch child coordinators using inherited scope and existing configured roles. Playbook copies retain upstream content except for the operator-approved substitutions below.
 
-Each bundled script has one usage reference under its owning skill. Read it before running the helper; playbooks retain when to run it and the required authority.
+Each bundled helper has one usage reference under its owning skill. Read the installed reference before running the helper; playbooks retain when to run it and the required authority.
 
-| Script | Usage reference |
+| Helper | Usage reference |
 | --- | --- |
-| `check_plan.py` | [Plan checker](skills/nstack-flow/references/check-plan.md) |
-| `orch/orch.py` | [Orchestration bookkeeping](skills/nstack-flow/references/orch.md) |
-| `watch-pr/watch_pr.py` | [GitHub PR watcher](skills/nstack-flow/references/watch-pr.md) |
-| `reply_thread.py` | [GitHub comments and thread replies](skills/nstack-flow/references/reply-thread.md) |
-| `fetch_nstack_trunk.py` | [Fetching bundled files from trunk](skills/nstack-flow/references/fetch-nstack-trunk.md) |
-| `publish_draft.py` | [GitHub draft publisher](skills/nstack-flow/references/publish-draft.md) |
+| `bin/nstack check-plan` | [Plan checker](skills/nstack-flow/references/check-plan.md) |
+| `bin/nstack orch` | [Orchestration bookkeeping](skills/nstack-flow/references/orch.md) |
+| `bin/nstack watch-pr` | [GitHub PR watcher](skills/nstack-flow/references/watch-pr.md) |
+| `bin/nstack reply-thread` | [GitHub comments and thread replies](skills/nstack-flow/references/reply-thread.md) |
+| `bin/nstack fetch-nstack-trunk` | [Fetching bundled files from trunk](skills/nstack-flow/references/fetch-nstack-trunk.md) |
+| `bin/nstack publish-draft` | [GitHub draft publisher](skills/nstack-flow/references/publish-draft.md) |
 | `worktree-audit.sh` | [Worktree audit](skills/nstack-flow/references/worktree-audit.md) |
 | `log.sh` | [Decision-log writer](skills/show-me-your-work/references/log.md) |
-| `nstack_config.py` | [Model configuration and hooks](skills/setup-nstack/references/nstack-config.md) |
+| `bin/nstack config` | [Model configuration and hooks](skills/setup-nstack/references/nstack-config.md) |
 
-Translated helpers retain CLI, stored-format and watcher behavior with Python help/error wording, deterministic UTF-16 count-label order and semantic JSON numeric/member formatting. Behavioral tests live in the repository's `tests/`, not the installed plugin. TypeScript-only compile-time proofs are not claimed for Python.
+Translated helpers retain CLI and stored-format behavior, deterministic UTF-16 count-label order and semantic JSON numeric/member formatting. The native watcher uses native help and system-error wording; its event schema and exit codes are unchanged. Pinned watcher fixtures live in `tests/` and are replayed by the Go tests, not shipped in the plugin.
 
 Bundled rule reads use `gh api` against this repository's `main` and the rendered tree matching the current harness. Project-code baselines still use the project's trunk. A missing rule read stops the workflow; it does not silently substitute an installed or working-copy version. These trunk rules can be newer than installed helpers.
 
@@ -96,7 +96,7 @@ nstack works without setup: every delegated role has a built-in default model, a
 - Every nstack launch carries a role tag such as `[nstack role=review-panel-reviewer seat=2]`. That tag is all the skills know about model selection.
 - A plugin hook runs before every subagent launch. For a tagged launch it writes the role's model and effort into the launch call, routes read-only roles to `nstack-reader`, and tells the subagent which instructions to read first. Untagged launches pass through untouched.
 - At session start, the hook adds one context line listing each panel role's seats and models, so panel skills know how many seats to launch.
-- The [configuration helper](skills/setup-nstack/references/nstack-config.md) ships in the plugin's hooks directory, next to `hooks.json`.
+- Run the [configuration command](skills/setup-nstack/references/nstack-config.md) through this installation's `bin/nstack` launcher.
 - Overrides are stored per user in `~/.nstack/models.json`, per client (`claude`, `copilot`, `codex`). Run `setup-nstack` to change them; changes apply to the next launch, with no restart.
 - A configured model is not proof that the client used it. `setup-nstack` records a dispatch check only when the client itself shows which model ran.
 
@@ -116,16 +116,15 @@ This is guidance, not an enforced pause or cancellation. It does not cancel inde
 
 ## Requirements and limits
 
-- Python 3.11+ for the model hook, `setup-nstack`, and the standard-library orchestration, PR-watch and plan-checking helpers.
-- Automatic hooks use `pyenv exec python3` when `pyenv` is on `PATH`, otherwise `python3`. A pyenv failure does not trigger a retry with another interpreter.
-- The orchestration helper supports Linux and macOS only. Other platforms stop before store mutation or PID liveness checks; Python's Windows `os.kill(pid, 0)` is not a safe process probe.
+- The model hook and the `bin/nstack` commands in the helper table use a bundled executable selected by POSIX `sh` and `uname`. Neither Python nor Go is required for these commands. Previously saved plans that invoke `fetch_nstack_trunk.py` still need Python 3.11+ for that compatibility script.
+- The orchestration helper supports Linux and macOS only. Other platforms stop before store mutation or PID liveness checks.
 - `git`, an authenticated `gh` CLI for GitHub operations, and optional `origin` for the existing orchestration forge path. The unchanged Bash worktree audit also uses `jq`, `rg`, Unix utilities and its existing platform-specific metadata probes.
 - **Codex:** trust nstack's plugin hook once with `/hooks`. Until then, nstack agents reply that the hook did not run, and delegation stops.
 - Read access to the plugin's install directory: skills and subagents read their reference files there. Interactive sessions ask for approval; non-interactive runs must pre-approve it (for example, Copilot CLI's `--add-dir`).
-- The pre-tool model hook is verified for Copilot CLI and Claude Code plugins, and with the same hook command in Codex. Codex loading it from an installed plugin is not yet verified. Native Copilot use inside VS Code is unsupported. Copilot CLI in a VS Code terminal remains CLI usage.
+- Previous Python pre-tool routing was verified for Copilot CLI and Claude Code, and with the same hook command in Codex. A local native hook response does not verify installed client routing. Native Copilot use inside VS Code is unsupported. Copilot CLI in a VS Code terminal remains CLI usage.
 - Skill approvals do not control plugin hooks. Broad Claude shell grants for orchestration stay unchanged. Copilot skill approval emission is disabled, so those declarations do not become blanket CLI approvals. `show-me-your-work` preapproves only its rooted logger on Claude. Resolve its installed absolute path and use ordinary approval on Copilot CLI and Codex.
-- If `python3` is missing or older than 3.11, the launch and session-start hooks step aside rather than blocking other tools; nstack agents then report that the hook did not run. The Copilot failure command reports integration errors on stderr and exits 1. Missing, disabled, broken, or timed-out failure hooks leave normal host handling in place; no recovery question is guaranteed.
-- The rendered product hooks delivered recovery guidance in an isolated native task policy rejection, using pre-hook-rewritten arguments and JSON `additionalContext` with exit 0. The original failure stayed intact and no inference requests were made. Exit 2 dropped context on that runtime. Other reasoning rejection formats have static runtime evidence only. Copilot calling `ask_user` and waiting, asynchronous background rejection routing, and other failure delivery paths remain unverified.
+- If the native binary cannot start, the launch and session-start registrations step aside rather than blocking other tools; nstack agents then report that the hook did not run. The Copilot failure command reports integration errors on stderr and exits nonzero. Missing, disabled, broken, or timed-out failure hooks leave normal host handling in place; no recovery question is guaranteed.
+- The previous Python hook delivered recovery guidance in an isolated native task policy rejection, using pre-hook-rewritten arguments and JSON `additionalContext` with exit 0. The original failure stayed intact and no inference requests were made. Exit 2 dropped context on that runtime. Other reasoning rejection formats have static runtime evidence only. Copilot calling `ask_user` and waiting, asynchronous background rejection routing, and other failure delivery paths remain unverified.
 - `git` and an authenticated `gh` CLI for draft pull requests.
 - Copilot CLI namespaces plugin skill commands (`/nstack:how`, `/nstack:nstack-flow`), but the skill names the model sees (`how`, `why`, `swarm`, and the others) can still collide with skills from other plugins. In Copilot CLI's non-interactive prompt mode (`-p`), slash commands are not expanded into skills, so start `nstack-flow` and `setup-nstack` interactively.
 - Delegation quality depends on the session model following the skill's procedure. In testing, a small session model (`gpt-5-mini`) loaded an nstack skill and then answered inline without delegating; use a capable model for the coordinating session.
@@ -137,7 +136,7 @@ The Python best-practices skill is an original summary linking to the Google Pyt
 
 `nstack-help` and its prompting and recipe references are adapted from [pstack's poteto-help](https://github.com/cursor/plugins/tree/8b3326d99fd4b993cb33a24dad8af03175c642c5/pstack/skills/poteto-help) at commit `8b3326d99fd4b993cb33a24dad8af03175c642c5` (pstack 0.15.30), under the same Lauren Tan MIT License below. Wording is retained where it applies; commands, setup, public source links, and the inventory match nstack's three clients and bundled playbooks. Unsupported pstack-only workflows are not offered.
 
-The twelve added procedures, bot-triage reference and Bash audit are copied from [poteto-mode](https://github.com/cursor/plugins/tree/8b3326d99fd4b993cb33a24dad8af03175c642c5/pstack/skills/poteto-mode) at that same pin (pstack 0.15.30, MIT copyright Lauren Tan 2026). The Python orchestration, PR-watch and plan-checking scripts translate its helpers under the same license. Copied instructions stay verbatim except for operator-approved substitutions and constraints; translated scripts use pinned behavioral fixtures, not a byte-identity claim. The one-time import audit is not a permanent CI gate. Older component provenance below remains unchanged.
+The thirteen added procedures, bot-triage reference and Bash audit are copied from [poteto-mode](https://github.com/cursor/plugins/tree/8b3326d99fd4b993cb33a24dad8af03175c642c5/pstack/skills/poteto-mode) at that same pin (pstack 0.15.30, MIT copyright Lauren Tan 2026). The orchestration, PR-watch and plan-checking commands translate its helpers under the same license. Copied instructions stay verbatim except for operator-approved substitutions and constraints; translated commands use pinned behavioral fixtures, not a byte-identity claim. The one-time import audit is not a permanent CI gate. Older component provenance below remains unchanged.
 
 nstack adapts workflows, prompts, and principles from pstack by Lauren Tan (poteto), and the deslop, control-cli, and control-ui skills from Cursor's cursor-team-kit. Both are published in [cursor/plugins](https://github.com/cursor/plugins) at commit `dbf49813a39c1a5389c5e28cb8e4c1c2379e2454` (pstack 0.15.23) under the MIT License. Most skill text is copied verbatim; nstack replaces Cursor-specific mechanics (the Task tool, model rule files, cloud workers) with its own launch tags and model hook. nstack is not affiliated with or endorsed by the pstack author or Cursor.
 
