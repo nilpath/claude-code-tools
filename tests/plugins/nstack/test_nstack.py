@@ -286,7 +286,7 @@ def test_only_setup_knows_about_the_hook_internals(harness):
         if md.relative_to(root / "skills").parts[0] == "setup-nstack":
             continue
         text = md.read_text()
-        if re.search(r'(?:bin/nstack|<helper>)["`]? +config\b|command `config`', text):
+        if re.search(r"""(?:bin/nstack|<helper>)["'`]?\s+config\b|command `config`""", text):
             leaks.append(f"{md.relative_to(root)}: config command")
         for token in ("nstack_config", "hooks.json", "[nstack-hook]", "models.json", "nstack-reader"):
             if token in text:
@@ -359,6 +359,9 @@ def test_each_helper_has_one_local_usage_reference(harness):
         path for path in skills.glob("*/scripts/**/*")
         if path.is_file() and path.suffix in {".py", ".sh"}
     ]
+    forwarder = skills / "nstack-flow/scripts/fetch_nstack_trunk.py"
+    scripts.remove(forwarder)
+    assert not any(forwarder.name in path.read_text() for path in skills.rglob("*.md"))
     references = {
         path: {(path.parent / link).resolve() for link in LINK_RE.findall(path.read_text())}
         for path in skills.glob("*/references/*.md")
@@ -369,6 +372,7 @@ def test_each_helper_has_one_local_usage_reference(harness):
     helpers = [(script, script.relative_to(skills).parts[0], None) for script in scripts]
     helpers.extend((
         (root / "bin/nstack", "setup-nstack", '`"<helper>" config roles`'),
+        (root / "bin/nstack", "nstack-flow", '/../../bin/nstack" fetch-nstack-trunk --harness'),
         (root / "bin/nstack", "nstack-flow", '/../../bin/nstack" reply-thread --hostname'),
     ))
     for executable, skill_name, invocation in helpers:
@@ -510,7 +514,6 @@ def test_converted_helpers_use_only_stdlib_and_run_without_site_packages(harness
         ("check_plan.py", [], 2),
         ("orch/orch.py", ["--help"], 0),
         ("watch-pr/watch_pr.py", ["--help"], 0),
-        ("fetch_nstack_trunk.py", ["--help"], 0),
     )
     for name, args, expected_exit in cases:
         path = scripts / name
@@ -988,7 +991,10 @@ def test_method_outcomes_do_not_manufacture_authority_or_evidence(harness):
     assert "Use isolated local workers/worktrees" in orchestrate
     assert "Marking ready and merging remain the operator's actions" in orchestrate
     plan = (flow / "playbooks" / "multi-phase-plan.md").read_text()
-    assert f'fetch_nstack_trunk.py" --harness {harness} skills/nstack-flow/playbooks/<execution playbook>.md' in plan
+    assert "inside the installed nstack-flow skill" in plan
+    assert f"--harness {harness}" in plan
+    assert "FETCH skills/nstack-flow/playbooks/<execution playbook>.md" in plan
+    assert "bin/nstack" not in plan
     assert "--ignore-env-token" in plan
     assert "If a required read fails, stop" in plan
     assert "git show origin/main:<control skill path>" in plan
