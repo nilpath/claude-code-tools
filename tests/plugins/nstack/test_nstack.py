@@ -17,6 +17,8 @@ import pytest
 import yaml
 
 from paths import ROOT, RENDERED_ROOT
+from .native_preview import native_plugin_dir
+
 HARNESSES = ("claude", "copilot", "codex")
 VERSION = yaml.safe_load((ROOT / "src" / "plugins" / "nstack" / "plugin.yaml").read_text())["version"]
 SKILLS = {
@@ -90,8 +92,7 @@ HOOK_DIRS = {"claude": "hooks", "copilot": "com.github.copilot/hooks", "codex": 
 
 
 def hook_command(harness: str, command: str) -> str:
-    invocation = f'python3 "$CLAUDE_PLUGIN_ROOT/{HOOK_DIRS[harness]}/nstack_config.py" {command}'
-    result = f"if command -v pyenv >/dev/null 2>&1; then pyenv exec {invocation}; else {invocation}; fi"
+    result = f'"$CLAUDE_PLUGIN_ROOT/bin/nstack" config {command}'
     return result if command == "post-tool-failure" else result + " || true"
 MANIFESTS = {
     "claude": ".claude-plugin/plugin.json",
@@ -172,9 +173,8 @@ def test_hooks_run_the_script_at_launch_and_session_start(harness):
     *[(harness, entrypoint) for harness in HARNESSES for entrypoint in ("hook", "session-start")],
     ("copilot", "post-tool-failure"),
 ])
-@pytest.mark.parametrize("pyenv_status", [None, 0, 23], ids=["no-pyenv", "pyenv", "pyenv-fails"])
 @pytest.mark.parametrize("shell", ["sh", "bash"])
-def test_hooks_choose_python_without_retrying_pyenv_failures(tmp_path, harness, entrypoint, pyenv_status, shell):
+def test_hooks_call_only_the_installed_command_and_preserve_failure_policy(tmp_path, harness, entrypoint, shell):
     hooks = json.loads((plugin_dir(harness) / HOOK_FILES[harness]).read_text())["hooks"]
     if harness == "copilot":
         event = {"hook": "preToolUse", "session-start": "sessionStart", "post-tool-failure": "postToolUseFailure"}[entrypoint]
@@ -182,35 +182,25 @@ def test_hooks_choose_python_without_retrying_pyenv_failures(tmp_path, harness, 
     else:
         event = "PreToolUse" if entrypoint == "hook" else "SessionStart"
         command = hooks[event][0]["hooks"][0]["command"]
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for executable, status in (("python3", 23), ("pyenv", pyenv_status)):
-        if status is None:
-            continue
-        stub = bin_dir / executable
-        stub.write_text(
-            f"#!/bin/sh\nprintf '%s\\n' '{executable}' \"$@\"\n"
-            f"IFS= read -r payload\nprintf '%s\\n' \"$payload\"\nexit {status}\n"
-        )
-        stub.chmod(0o755)
     root = tmp_path / "plugin with spaces"
+    stub = root / "bin/nstack"
+    stub.parent.mkdir(parents=True)
+    stub.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\nIFS= read -r payload\nprintf '%s\\n' \"$payload\"\nexit 23\n")
+    stub.chmod(0o755)
     proc = subprocess.run(
         [shutil.which(shell), "-c", command], text=True, capture_output=True,
         input="hook payload\n",
-        env={"PATH": str(bin_dir), "CLAUDE_PLUGIN_ROOT": str(root)},
+        env={"PATH": str(tmp_path / "no tools"), "CLAUDE_PLUGIN_ROOT": str(root), "HOME": str(tmp_path)},
     )
-    expected = ["python3"] if pyenv_status is None else ["pyenv", "exec", "python3"]
-    assert proc.stdout.splitlines() == [
-        *expected, str(root / HOOK_DIRS[harness] / "nstack_config.py"), entrypoint, "hook payload",
-    ]
-    status = 23 if pyenv_status is None else pyenv_status
-    assert proc.returncode == (status if entrypoint == "post-tool-failure" else 0)
+    assert proc.stdout.splitlines() == ["config", entrypoint, "hook payload"]
+    assert proc.returncode == (23 if entrypoint == "post-tool-failure" else 0)
     assert proc.stderr == ""
 
 
+@pytest.mark.native_compiler
 def test_rendered_copilot_failure_command_delivers_json_and_preserves_errors(tmp_path):
     root = tmp_path / "plugin with spaces"
-    shutil.copytree(plugin_dir("copilot"), root)
+    shutil.copytree(native_plugin_dir("copilot"), root)
     hooks = json.loads((root / HOOK_FILES["copilot"]).read_text())["hooks"]
     (registration,) = hooks["postToolUseFailure"]
     command = registration["bash"]
@@ -219,10 +209,10 @@ def test_rendered_copilot_failure_command_delivers_json_and_preserves_errors(tmp
         "bash": hook_command("copilot", "post-tool-failure"),
         "timeoutSec": 15,
     }
-    env = {k: v for k, v in os.environ.items() if k != "NSTACK_HOME"}
+    env = {}
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "python3").symlink_to(sys.executable)
+    (bin_dir / "uname").symlink_to(shutil.which("uname"))
     env["PATH"] = str(bin_dir)
     env["CLAUDE_PLUGIN_ROOT"] = str(root)
     env["HOME"] = str(tmp_path / "home")
@@ -296,7 +286,7 @@ def test_only_setup_knows_about_the_hook_internals(harness):
         if md.relative_to(root / "skills").parts[0] == "setup-nstack":
             continue
         text = md.read_text()
-        for token in ("nstack_config", "hooks.json", "[nstack-hook]", "models.json", "nstack-reader"):
+        for token in ("bin/nstack", "nstack_config", "hooks.json", "[nstack-hook]", "models.json", "nstack-reader"):
             if token in text:
                 leaks.append(f"{md.relative_to(root)}: {token}")
     assert leaks == []
@@ -360,14 +350,14 @@ def test_markdown_links_resolve(harness):
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
-def test_each_script_has_one_local_usage_reference(harness):
+def test_each_helper_has_one_local_usage_reference(harness):
     root = plugin_dir(harness)
     skills = root / "skills"
     scripts = [
         path for path in skills.glob("*/scripts/**/*")
         if path.is_file() and path.suffix in {".py", ".sh"}
     ]
-    hook = root / HOOK_DIRS[harness] / "nstack_config.py"
+    hook = root / "bin/nstack"
     scripts.append(hook)
     references = {
         path: {(path.parent / link).resolve() for link in LINK_RE.findall(path.read_text())}
@@ -380,6 +370,8 @@ def test_each_script_has_one_local_usage_reference(harness):
         owners = [path for path, targets in references.items() if script.resolve() in targets]
         assert len(owners) == 1, (script, owners)
         owner = owners[0]
+        if script == hook:
+            assert '`"<helper>" config roles`' in owner.read_text()
         skill = skills / ("setup-nstack" if script == hook else script.relative_to(skills).parts[0])
         assert owner.parent == skill / "references", (script, owner)
         assert owner.resolve() in readme_targets, owner
@@ -495,7 +487,6 @@ def test_no_template_or_foreign_harness_syntax(harness):
 def test_scripts_are_executable(harness):
     root = plugin_dir(harness)
     for path in (
-        root / HOOK_DIRS[harness] / "nstack_config.py",
         root / "skills" / "nstack-flow" / "scripts" / "publish_draft.py",
         root / "skills" / "nstack-flow" / "scripts" / "reply_thread.py",
         root / "skills" / "nstack-flow" / "scripts" / "fetch_nstack_trunk.py",
@@ -599,12 +590,13 @@ def test_generated_checker_and_store_work_without_other_runtimes(harness, tmp_pa
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
+@pytest.mark.native_compiler
 def test_role_catalog_matches_the_skills(harness, tmp_path):
-    root = plugin_dir(harness)
-    helper = root / HOOK_DIRS[harness] / "nstack_config.py"
+    root = native_plugin_dir(harness)
+    helper = root / "bin/nstack"
     proc = subprocess.run(
-        [sys.executable, str(helper), "roles"],
-        capture_output=True, text=True, check=True, env={**os.environ, "HOME": str(tmp_path)},
+        [str(helper), "config", "roles"],
+        capture_output=True, text=True, check=True, env={"PATH": os.defpath, "HOME": str(tmp_path)},
     )
     catalog = {role["id"] for role in json.loads(proc.stdout)["roles"]}
     assert not (root / HOOK_DIRS[harness] / "roles").exists()

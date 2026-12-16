@@ -1,25 +1,25 @@
 """Behavior of nstack's model management helper and spawn hook.
 
-Each test installs a copy of the helper into an isolated fake plugin tree and
-runs it as a subprocess with HOME redirected to a temp dir, so no real user
+Each test runs the freshly rendered launcher as a subprocess with HOME
+redirected to a temp dir, so no real user
 configuration is read or written.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 from paths import ROOT
 
-SRC_HOOKS = ROOT / "src" / "plugins" / "nstack" / "hooks"
-HOOK_DIR = {"claude": "hooks", "copilot": "com.github.copilot/hooks", "codex": "hooks"}
-VERSION = "0.0.1"
+from .native_preview import native_plugin_dir
+
+pytestmark = pytest.mark.native_compiler
 
 ROLES = [
     "how-explorer",
@@ -43,22 +43,18 @@ AGENT_NAME = {
 }
 
 
-def install(base: Path, client: str) -> Path:
-    """Create a fake installed nstack plugin for one client; return the helper path."""
-    root = base / "plugins with spaces" / client / "nstack"
-    hooks = root / HOOK_DIR[client]
-    hooks.mkdir(parents=True)
-    shutil.copy2(SRC_HOOKS / "nstack_config.py", hooks / "nstack_config.py")
-    manifest = json.dumps({"name": "nstack", "version": VERSION})
-    if client == "claude":
-        (root / ".claude-plugin").mkdir(parents=True)
-        (root / ".claude-plugin" / "plugin.json").write_text(manifest)
-    elif client == "copilot":
-        (root / "plugin.json").write_text(manifest)
-    else:
-        (root / ".codex-plugin").mkdir(parents=True)
-        (root / ".codex-plugin" / "plugin.json").write_text(manifest)
-    return hooks / "nstack_config.py"
+def test_native_config_units(tmp_path):
+    subprocess.run(
+        ["go", "test", "-mod=readonly", "-buildvcs=false", "./..."],
+        cwd=ROOT / "src/plugins/nstack/runtime",
+        env={"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GOENV": "off",
+             "GOWORK": "off", "GOTOOLCHAIN": "local", "GOPROXY": "off"},
+        check=True,
+    )
+
+
+def installed(client: str) -> Path:
+    return (native_plugin_dir(client) / "bin/nstack").resolve()
 
 
 def plugin_root(helper: Path) -> Path:
@@ -69,19 +65,22 @@ def plugin_root(helper: Path) -> Path:
 def env(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
-    values = {k: v for k, v in os.environ.items() if k != "NSTACK_HOME"}
-    values["HOME"] = str(home)
+    tools = tmp_path / "os tools"
+    tools.mkdir()
+    (tools / "uname").symlink_to(shutil.which("uname"))
+    values = {"HOME": str(home), "PATH": str(tools)}
     return {"home": home, "vars": values, "tmp": tmp_path}
 
 
 def invoke(helper: Path, env, *args, stdin: str | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, str(helper), *args],
+        [str(helper), "config", *args],
         capture_output=True,
         text=True,
         env=env["vars"],
         cwd=env["tmp"],
         input=stdin,
+        timeout=5,
     )
 
 
@@ -158,7 +157,7 @@ def denial(client: str, out: dict) -> str:
 
 @pytest.mark.parametrize("client", ["claude", "copilot", "codex"])
 def test_roles_lists_catalog_and_defaults(env, client):
-    helper = install(env["tmp"], client)
+    helper = installed(client)
     _, data = run(helper, env, "roles")
     assert data["client"] == client
     assert [r["id"] for r in data["roles"]] == ROLES
@@ -169,7 +168,7 @@ def test_roles_lists_catalog_and_defaults(env, client):
 
 
 def test_status_without_config_shows_defaults_and_writes_nothing(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     before = snapshot(env["home"])
     _, data = run(helper, env, "status")
     assert snapshot(env["home"]) == before
@@ -187,7 +186,7 @@ def test_status_without_config_shows_defaults_and_writes_nothing(env):
 
 
 def test_dry_run_previews_without_writing(env):
-    helper = install(env["tmp"], "codex")
+    helper = installed("codex")
     before = snapshot(env["home"])
     path = write_input(env, overrides("codex", {"implementer": {"model": "gpt-5.6-sol", "effort": "low"}}))
     _, data = run(helper, env, "configure", "--input", str(path), "--dry-run")
@@ -199,7 +198,7 @@ def test_dry_run_previews_without_writing(env):
 
 
 def test_apply_writes_only_overrides_and_status_reflects_them(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     preview, _ = configure(helper, env, overrides("copilot", {"implementer": {"model": "gpt-5.4", "effort": "xhigh"}}))
     assert preview["plan_id"] == "85b1b6ae9cdbda8b"
     saved_text = (env["home"] / ".nstack" / "models.json").read_bytes()
@@ -217,7 +216,7 @@ def test_apply_writes_only_overrides_and_status_reflects_them(env):
 
 
 def test_apply_requires_matching_plan_id(env):
-    helper = install(env["tmp"], "claude")
+    helper = installed("claude")
     path = write_input(env, overrides("claude", {"implementer": {"model": "haiku"}}))
     _, data = run(helper, env, "configure", "--input", str(path), "--apply", "--plan-id", "0000", expect=5)
     assert data["errors"][0]["code"] == "stale_plan"
@@ -225,7 +224,7 @@ def test_apply_requires_matching_plan_id(env):
 
 
 def test_apply_rejects_approval_when_choices_change_after_preview(env):
-    helper = install(env["tmp"], "claude")
+    helper = installed("claude")
     path = write_input(env, overrides("claude", {"implementer": {"model": "haiku"}}))
     _, preview = run(helper, env, "configure", "--input", str(path), "--dry-run")
     write_input(env, overrides("claude", {"implementer": {"model": "opus"}}))
@@ -234,7 +233,7 @@ def test_apply_rejects_approval_when_choices_change_after_preview(env):
 
 
 def test_reapplying_same_choices_is_idempotent(env):
-    helper = install(env["tmp"], "claude")
+    helper = installed("claude")
     configure(helper, env, overrides("claude", {"implementer": {"model": "haiku"}}))
     before = snapshot(env["home"])
     preview, _ = configure(helper, env, overrides("claude", {"implementer": {"model": "haiku"}}))
@@ -243,7 +242,7 @@ def test_reapplying_same_choices_is_idempotent(env):
 
 
 def test_empty_roles_return_to_defaults(env):
-    helper = install(env["tmp"], "claude")
+    helper = installed("claude")
     configure(helper, env, overrides("claude", {"implementer": {"model": "haiku"}}))
     preview, _ = configure(helper, env, overrides("claude", {}))
     assert preview["changes"][0]["after_source"] == "default"
@@ -252,14 +251,34 @@ def test_empty_roles_return_to_defaults(env):
 
 
 def test_configure_rejects_other_clients(env):
-    helper = install(env["tmp"], "claude")
+    helper = installed("claude")
     path = write_input(env, overrides("codex", {"implementer": {"model": "gpt-5.6-sol"}}))
     _, data = run(helper, env, "configure", "--input", str(path), "--dry-run", expect=1)
     assert data["errors"][0]["code"] == "invalid_input"
 
 
+@pytest.mark.parametrize("variable", ["NSTACK_HOME", "HOME"])
+def test_settings_follow_symlink_before_parent_on_read_and_replace(env, variable):
+    helper = installed("copilot")
+    root = env["tmp"]
+    (root / "actual/sub").mkdir(parents=True)
+    (root / "linked").symlink_to(root / "actual/sub", target_is_directory=True)
+    env["vars"][variable] = str(root) + "/./linked/..//config/"
+    suffix = "models.json" if variable == "NSTACK_HOME" else ".nstack/models.json"
+    saved = root / "actual/config" / suffix
+    saved.parent.mkdir(parents=True)
+    saved.write_text(json.dumps(overrides("copilot", {"judgment": "initial-model"})))
+
+    _, status = run(helper, env, "status")
+    assert status["config_path"] == str(root / "linked/../config" / suffix)
+    assert status["roles"]["judgment"]["seats"][0]["model"] == "initial-model"
+    configure(helper, env, overrides("copilot", {"judgment": "changed-model"}))
+    assert json.loads(saved.read_bytes())["clients"]["copilot"]["roles"]["judgment"] == [{"model": "changed-model"}]
+    assert not (root / "config").exists()
+
+
 def test_other_clients_entries_are_preserved(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     nstack = env["home"] / ".nstack"
     nstack.mkdir()
     foreign = {"roles": {"implementer": [{"model": "x"}], "future-role": [{"model": "y"}]}}
@@ -267,6 +286,32 @@ def test_other_clients_entries_are_preserved(env):
     configure(helper, env, overrides("copilot", {"implementer": {"model": "gpt-5.4"}}))
     saved = json.loads((nstack / "models.json").read_text())
     assert saved["clients"]["codex"] == foreign
+
+
+def test_previous_release_hook_and_unicode_settings_receipts(env):
+    helper = installed("copilot")
+    fixtures = Path(__file__).parent / "fixtures/python/config"
+    receipt = json.loads((fixtures / "receipt.json").read_bytes())
+    args = launch("copilot", "[nstack role=review-panel-reviewer seat=2]", brief="Synthetic probe.")
+    assert hook(helper, env, "copilot", args) == receipt["default_hook"]
+    path = env["home"] / ".nstack/models.json"
+    path.parent.mkdir()
+    before = (fixtures / "before.json").read_bytes().replace(b"\n", b"\r\n")
+    path.write_bytes(before)
+    command = ["configure", "--input", str(fixtures / "choices.json")]
+    _, preview = run(helper, env, *command, "--dry-run")
+    assert path.read_bytes() == before and preview["plan_id"] == receipt["plan_id"]
+    apply = [*command, "--apply", "--plan-id", receipt["plan_id"]]
+    run(helper, env, *apply)
+    saved = path.read_bytes()
+    assert hashlib.sha256(saved).hexdigest() == receipt["saved_sha256"]
+    _, stale = run(helper, env, *apply, expect=5)
+    assert stale["errors"][0]["plan_id"] == receipt["stale_plan_id"] and path.read_bytes() == saved
+    run(helper, env, "record-verification", "--role", "review-panel-reviewer", "--seat", "2",
+        "--status", "verified", "--evidence", "  synthetic 雪 <&> \u2028 🚦  ")
+    record = json.loads(path.read_bytes())["verification"]["copilot/review-panel-reviewer/2"]
+    assert record["fingerprint"] == receipt["fingerprint"]
+    assert record["evidence"] == "synthetic 雪 <&> \u2028 🚦"
 
 
 @pytest.mark.parametrize(
@@ -287,7 +332,7 @@ def test_other_clients_entries_are_preserved(env):
     ],
 )
 def test_invalid_overrides_are_rejected(env, client, roles, fragment):
-    helper = install(env["tmp"], client)
+    helper = installed(client)
     path = write_input(env, overrides(client, roles))
     _, data = run(helper, env, "configure", "--input", str(path), "--dry-run", expect=1)
     assert data["errors"][0]["code"] == "invalid_config"
@@ -295,15 +340,27 @@ def test_invalid_overrides_are_rejected(env, client, roles, fragment):
 
 
 def test_malformed_input_json_is_reported(env):
-    helper = install(env["tmp"], "claude")
+    helper = installed("claude")
     path = env["tmp"] / "bad.json"
     path.write_text("{not json")
     _, data = run(helper, env, "configure", "--input", str(path), "--dry-run", expect=1)
     assert data["errors"][0]["code"] == "invalid_input"
+    assert data["errors"][0]["message"] == (
+        f"{path} is not valid JSON: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)."
+    )
+
+
+def test_first_invalid_choice_is_reported_in_input_order(env):
+    helper = installed("copilot")
+    path = write_input(env, overrides("copilot", {
+        "judgment": {"model": "valid", "effort": [False, None]}, "how-explorer": {"model": ""},
+    }))
+    _, data = run(helper, env, "configure", "--input", str(path), "--dry-run", expect=1)
+    assert data["errors"][0]["message"].startswith("copilot.judgment: effort '[False, None]'")
 
 
 def test_invalid_saved_entry_is_reported_and_replaceable(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     nstack = env["home"] / ".nstack"
     nstack.mkdir()
     bad = {"schema_version": 1, "clients": {"copilot": {"roles": {"implementer": {"model": 42}}}}, "verification": {}}
@@ -319,7 +376,7 @@ def test_invalid_saved_entry_is_reported_and_replaceable(env):
 
 
 def test_verification_is_recorded_and_invalidated_by_a_model_change(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     run(
         helper, env, "record-verification", "--role", "implementer", "--status", "verified",
         "--evidence", "subagent.configured showed claude-sonnet-5 medium",
@@ -331,8 +388,55 @@ def test_verification_is_recorded_and_invalidated_by_a_model_change(env):
     assert status["roles"]["implementer"]["seats"][0]["runtime_verification"] == "unverified"
 
 
+@pytest.mark.parametrize("seat", [" 1", "0_1", "１", "\u2003+٠_𝟙\u00a0"])
+def test_verification_accepts_decimal_seat_spellings(env, seat):
+    helper = installed("copilot")
+    _, result = run(helper, env, "record-verification", "--role", "implementer", "--seat", seat,
+                    "--status", "verified", "--evidence", "synthetic observation")
+    assert result["seat"] == 1
+    _, status = run(helper, env, "status")
+    assert status["roles"]["implementer"]["seats"][0]["runtime_verification"] == "verified"
+
+
+@pytest.mark.parametrize("seat", ["_1", "1_", "0__1", "²", "0x1", "１" * 4301],
+                         ids=["leading-separator", "trailing-separator", "double-separator",
+                              "nondecimal-digit", "hex", "too-many-digits"])
+def test_verification_rejects_invalid_decimal_seat(env, seat):
+    p = invoke(installed("copilot"), env, "record-verification", "--role", "implementer", "--seat", seat,
+               "--status", "verified", "--evidence", "synthetic observation")
+    assert p.returncode == 2 and not p.stdout
+    assert f"argument --seat: invalid int value: {seat!r}" in p.stderr
+    assert snapshot(env["home"]) == {}
+
+
+@pytest.mark.parametrize("seat,expected", [("-١", "-1"), ("０_３", "3"), ("9" * 30, "9" * 30)])
+def test_verification_reports_out_of_range_decimal_seat(env, seat, expected):
+    _, result = run(installed("copilot"), env, "record-verification", "--role", "implementer", "--seat", seat,
+                    "--status", "verified", "--evidence", "synthetic observation", expect=1)
+    issue = result["errors"][0]
+    assert issue["code"] == "unknown_seat"
+    assert issue["message"] == f"implementer has 1 seat(s); seat {expected} does not exist."
+    assert snapshot(env["home"]) == {}
+
+
+@pytest.mark.parametrize("args,code,stream,fragment", [
+    (["--he"], 0, "stdout", "nstack model management"),
+    (["roles", "--bad", "--help"], 0, "stdout", "roles [-h]"),
+    (["roles", "--bad"], 2, "stderr", "unrecognized arguments: --bad"),
+    (["--", "--help"], 2, "stderr", "invalid choice: '--'"),
+    (["roles", "--", "--help"], 2, "stderr", "unrecognized arguments: -- --help"),
+    (["record-verification", "--seat", "1x", "--help"], 2, "stderr", "invalid int value: '1x'"),
+    (["configure", "--input", "--help"], 2, "stderr", "expected one argument"),
+])
+def test_argparse_help_and_error_precedence(env, args, code, stream, fragment):
+    p = invoke(installed("copilot"), env, *args)
+    assert p.returncode == code and fragment in getattr(p, stream)
+    assert not (p.stderr if stream == "stdout" else p.stdout)
+    assert snapshot(env["home"]) == {}
+
+
 def test_verification_requires_evidence_and_an_existing_seat(env):
-    helper = install(env["tmp"], "claude")
+    helper = installed("claude")
     _, data = run(
         helper, env, "record-verification", "--role", "implementer", "--status", "verified", "--evidence", " ", expect=1
     )
@@ -349,7 +453,7 @@ def test_verification_requires_evidence_and_an_existing_seat(env):
 
 @pytest.mark.parametrize("client", ["claude", "copilot", "codex"])
 def test_hook_ignores_launches_without_a_marker(env, client):
-    helper = install(env["tmp"], client)
+    helper = installed(client)
     if client == "codex":
         args = {"agent_type": "worker", "message": "unrelated"}
     else:
@@ -370,21 +474,21 @@ def test_hook_ignores_launches_without_a_marker(env, client):
     ],
 )
 def test_hook_passes_through_unparseable_or_unrelated_input(env, stdin):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     code, out = run(helper, env, "hook", stdin=stdin)
     assert code == 0 and out is None
 
 
 @pytest.mark.parametrize("client", ["claude", "copilot", "codex"])
 def test_hook_blocks_nstack_agents_launched_without_a_marker(env, client):
-    helper = install(env["tmp"], client)
+    helper = installed(client)
     args = launch(client, "")
     reason = denial(client, hook(helper, env, client, args))
     assert "nstack marker" in reason
 
 
 def test_hook_applies_claude_defaults_without_effort(env):
-    helper = install(env["tmp"], "claude")
+    helper = installed("claude")
     args = allowed_args("claude", hook(helper, env, "claude", launch("claude", "[nstack role=review-panel-reviewer seat=2]")))
     assert args["model"] == "sonnet"
     assert args["subagent_type"] == "nstack:implementation:nstack-reader"
@@ -394,7 +498,7 @@ def test_hook_applies_claude_defaults_without_effort(env):
 
 
 def test_hook_applies_copilot_model_and_effort_per_seat(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     seats = {}
     for seat in (1, 2):
         out = hook(helper, env, "copilot", launch("copilot", f"[nstack role=review-panel-reviewer seat={seat}]"))
@@ -407,7 +511,7 @@ def test_hook_applies_copilot_model_and_effort_per_seat(env):
 
 
 def test_hook_applies_codex_overrides_and_sets_a_missing_agent_type(env):
-    helper = install(env["tmp"], "codex")
+    helper = installed("codex")
     configure(helper, env, overrides("codex", {"implementer-hard": {"model": "gpt-5.6-terra", "effort": "xhigh"}}))
     args = allowed_args("codex", hook(helper, env, "codex", launch("codex", "[nstack role=implementer-hard]", agent=False)))
     assert args["agent_type"] == "nstack-agent"
@@ -417,7 +521,7 @@ def test_hook_applies_codex_overrides_and_sets_a_missing_agent_type(env):
 
 
 def test_hook_replaces_models_the_parent_chose(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     args = launch("copilot", "[nstack role=implementer]")
     args.update({"model": "gpt-5-mini", "reasoning_effort": "low"})
     new = allowed_args("copilot", hook(helper, env, "copilot", args))
@@ -425,7 +529,7 @@ def test_hook_replaces_models_the_parent_chose(env):
 
 
 def test_hook_inherit_removes_the_model(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     configure(helper, env, overrides("copilot", {"implementer": {"model": "inherit"}}))
     args = launch("copilot", "[nstack role=implementer]")
     args["model"] = "gpt-5-mini"
@@ -434,14 +538,14 @@ def test_hook_inherit_removes_the_model(env):
 
 
 def test_hook_routes_writer_roles_to_nstack_agent(env):
-    helper = install(env["tmp"], "claude")
+    helper = installed("claude")
     args = launch("claude", "[nstack role=why-investigator]", agent="nstack:implementation:nstack-reader")
     new = allowed_args("claude", hook(helper, env, "claude", args))
     assert new["subagent_type"] == "nstack:implementation:nstack-agent"
 
 
 def test_hook_footer_names_files_to_read_first(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     root = plugin_root(helper)
     tier = allowed_args("copilot", hook(helper, env, "copilot", launch("copilot", "[nstack role=judgment]")))
     assert f"Read first: {root / 'skills' / 'nstack-flow' / 'SKILL.md'}" in tier["prompt"]
@@ -454,7 +558,7 @@ def test_hook_footer_names_files_to_read_first(env):
 @pytest.mark.parametrize("client", ("claude", "copilot", "codex"))
 @pytest.mark.parametrize("role", sorted(set(ROLES) - READ_ONLY))
 def test_every_writer_role_receives_the_active_full_flow_path(env, client, role):
-    helper = install(env["tmp"], client)
+    helper = installed(client)
     root = plugin_root(helper)
     args = allowed_args(client, hook(helper, env, client, launch(client, f"[nstack role={role} seat=1]")))
     brief = args["message"] if client == "codex" else args["prompt"]
@@ -467,7 +571,7 @@ def test_every_writer_role_receives_the_active_full_flow_path(env, client, role)
 @pytest.mark.parametrize("client", ("claude", "copilot", "codex"))
 @pytest.mark.parametrize("role", sorted(READ_ONLY))
 def test_reader_roles_keep_their_existing_required_read_contract(env, client, role):
-    helper = install(env["tmp"], client)
+    helper = installed(client)
     args = allowed_args(client, hook(helper, env, client, launch(client, f"[nstack role={role} seat=1]")))
     brief = args["message"] if client == "codex" else args["prompt"]
     assert "agent=nstack-reader" in brief
@@ -475,7 +579,7 @@ def test_reader_roles_keep_their_existing_required_read_contract(env, client, ro
 
 
 def test_hook_replaces_an_existing_footer_instead_of_stacking(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     first = allowed_args("copilot", hook(helper, env, "copilot", launch("copilot", "[nstack role=implementer]")))
     again = allowed_args("copilot", hook(helper, env, "copilot", first))
     assert again["prompt"].count("[nstack-hook] role=") == 1
@@ -493,13 +597,13 @@ def test_hook_replaces_an_existing_footer_instead_of_stacking(env):
     ],
 )
 def test_hook_denies_invalid_nstack_launches(env, marker, agent, fragment):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     reason = denial("copilot", hook(helper, env, "copilot", launch("copilot", marker, agent=agent)))
     assert fragment in reason
 
 
 def test_hook_denies_when_the_saved_configuration_is_invalid(env):
-    helper = install(env["tmp"], "claude")
+    helper = installed("claude")
     nstack = env["home"] / ".nstack"
     nstack.mkdir()
     (nstack / "models.json").write_text("{broken")
@@ -508,7 +612,7 @@ def test_hook_denies_when_the_saved_configuration_is_invalid(env):
 
 
 def test_hook_never_writes(env):
-    helper = install(env["tmp"], "codex")
+    helper = installed("codex")
     before = snapshot(env["home"])
     hook(helper, env, "codex", launch("codex", "[nstack role=swarm-worker]"))
     assert snapshot(env["home"]) == before
@@ -523,7 +627,7 @@ def test_hook_never_writes(env):
     ],
 )
 def test_hook_acts_only_on_the_clients_spawn_tool(env, client, tool, acts):
-    helper = install(env["tmp"], client)
+    helper = installed(client)
     data = json.loads(payload(client, launch(client, "[nstack role=implementer]")))
     data["toolName" if client == "copilot" else "tool_name"] = tool
     _, out = run(helper, env, "hook", stdin=json.dumps(data))
@@ -531,14 +635,14 @@ def test_hook_acts_only_on_the_clients_spawn_tool(env, client, tool, acts):
 
 
 def test_marker_quoted_inside_a_brief_is_ignored(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     quoted = "Review this diff:\n+ Mark launches like [nstack role=review-panel-reviewer seat=2]."
     args = {"agent_type": "code-review", "description": "review the change", "prompt": quoted}
     assert hook(helper, env, "copilot", args) is None
 
 
 def test_description_marker_wins_over_markers_in_the_brief(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     args = {
         "prompt": "[nstack role=swarm-worker] appears in this brief as an example",
         "agent_type": "nstack:nstack-agent",
@@ -550,31 +654,24 @@ def test_description_marker_wins_over_markers_in_the_brief(env):
 
 
 def test_marker_on_the_first_line_of_the_brief_is_accepted(env):
-    helper = install(env["tmp"], "claude")
+    helper = installed("claude")
     args = {"subagent_type": "nstack:implementation:nstack-agent", "prompt": "[nstack role=judgment]\nWrite the PR text."}
     new = allowed_args("claude", hook(helper, env, "claude", args))
     assert new["model"] == "opus"
 
 
 def test_codex_marker_must_start_the_message(env):
-    helper = install(env["tmp"], "codex")
+    helper = installed("codex")
     args = {"agent_type": "worker", "message": "Summarize. Example marker: [nstack role=implementer]"}
     assert hook(helper, env, "codex", args) is None
 
 
-def test_hook_steps_aside_on_old_python(env):
-    helper = install(env["tmp"], "copilot")
-    shim = (
-        "import runpy, sys; sys.version_info = (3, 9, 0, 'final', 0); "
-        f"sys.argv = [{str(helper)!r}] + sys.argv[1:]; runpy.run_path({str(helper)!r}, run_name='__main__')"
-    )
-    hooked = subprocess.run([sys.executable, "-c", shim, "hook"], input=payload("copilot", launch("copilot", "[nstack role=implementer]")),
-                            capture_output=True, text=True, env=env["vars"])
-    assert (hooked.returncode, hooked.stdout) == (0, "")
-    started = subprocess.run([sys.executable, "-c", shim, "session-start"], input="{}", capture_output=True, text=True, env=env["vars"])
-    assert (started.returncode, started.stdout) == (0, "")
-    other = subprocess.run([sys.executable, "-c", shim, "status"], capture_output=True, text=True, env=env["vars"])
-    assert other.returncode == 1 and "unsupported_python" in other.stdout
+def test_unmanaged_launch_returns_without_opening_the_settings_file(env):
+    helper = installed("copilot")
+    path = env["home"] / ".nstack/models.json"
+    path.parent.mkdir()
+    os.mkfifo(path)  # A settings read would block until the subprocess timeout.
+    assert hook(helper, env, "copilot", {"agent_type": "explore", "prompt": "Work."}) is None
 
 
 # --- session start ----------------------------------------------------------------
@@ -589,7 +686,7 @@ def session_context(helper, env, client) -> str:
 
 
 def test_session_start_lists_default_panels_for_copilot(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     context = session_context(helper, env, "copilot")
     assert context.startswith("nstack panels (reference for nstack skills; no action needed): ")
     assert "review-panel-reviewer 2 seats (1: claude-opus-5.5 high, 2: gpt-6.1-sol high)" in context
@@ -599,13 +696,13 @@ def test_session_start_lists_default_panels_for_copilot(env):
 
 @pytest.mark.parametrize("client", ["claude", "codex"])
 def test_session_start_uses_the_clients_output_shape(env, client):
-    helper = install(env["tmp"], client)
+    helper = installed(client)
     context = session_context(helper, env, client)
     assert "architect-runner 2 seats" in context
 
 
 def test_session_start_reflects_overrides(env):
-    helper = install(env["tmp"], "codex")
+    helper = installed("codex")
     three = [{"model": "gpt-5.6-sol", "effort": "high"}] * 3
     configure(helper, env, overrides("codex", {"review-panel-reviewer": three}))
     context = session_context(helper, env, "codex")
@@ -613,7 +710,7 @@ def test_session_start_reflects_overrides(env):
 
 
 def test_session_start_reports_an_invalid_configuration(env):
-    helper = install(env["tmp"], "claude")
+    helper = installed("claude")
     nstack = env["home"] / ".nstack"
     nstack.mkdir()
     (nstack / "models.json").write_text("{broken")
@@ -621,7 +718,7 @@ def test_session_start_reports_an_invalid_configuration(env):
 
 
 def test_session_start_never_writes(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     before = snapshot(env["home"])
     session_context(helper, env, "copilot")
     assert snapshot(env["home"]) == before
@@ -651,7 +748,7 @@ EFFORT_CONFIGURATION_REJECTION = (
 ])
 @pytest.mark.parametrize("encoded_args", [False, True])
 def test_failure_hook_recognizes_evidenced_host_rejections(env, error, encoded_args):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     args = allowed_args("copilot", hook(helper, env, "copilot", launch("copilot", "[nstack role=implementer]")))
     before = snapshot(env["home"])
     proc = invoke(helper, env, "post-tool-failure",
@@ -699,7 +796,7 @@ def test_failure_hook_recognizes_evidenced_host_rejections(env, error, encoded_a
     'Model "claude-sonnet-5" is not allowed by policy.',
 ])
 def test_failure_hook_does_not_classify_arbitrary_or_mismatched_errors(env, error):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     args = allowed_args("copilot", hook(helper, env, "copilot", launch("copilot", "[nstack role=implementer]")))
     proc = invoke(helper, env, "post-tool-failure", stdin=failure_payload(args, error))
     assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
@@ -713,7 +810,7 @@ def test_failure_hook_does_not_classify_arbitrary_or_mismatched_errors(env, erro
     {"toolArgs": {"agent_type": "nstack:nstack-agent", "description": "[other role=implementer]", "prompt": "Work."}},
 ])
 def test_failure_hook_filters_unrelated_tools_agents_and_markers(env, change):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     args = allowed_args("copilot", hook(helper, env, "copilot", launch("copilot", "[nstack role=implementer]")))
     proc = invoke(helper, env, "post-tool-failure", stdin=failure_payload(args, POLICY_REJECTION, **change))
     assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
@@ -738,7 +835,7 @@ def test_failure_hook_filters_unrelated_tools_agents_and_markers(env, change):
     (failure_payload({**launch("copilot", "[nstack role=implementer]"), "reasoning_effort": "ultra"}, POLICY_REJECTION), "effort"),
 ])
 def test_failure_hook_reports_malformed_known_protocol_on_stderr(env, stdin, fragment):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     proc = invoke(helper, env, "post-tool-failure", stdin=stdin)
     assert (proc.returncode, proc.stdout) == (1, "")
     assert proc.stderr.startswith("nstack post-tool-failure error: ")
@@ -746,7 +843,7 @@ def test_failure_hook_reports_malformed_known_protocol_on_stderr(env, stdin, fra
 
 
 def test_failure_hook_reports_the_launch_snapshot_after_configuration_changes(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     args = allowed_args("copilot", hook(helper, env, "copilot", launch("copilot", "[nstack role=implementer]")))
     configure(helper, env, overrides("copilot", {"implementer": {"model": "new-model", "effort": "low"}}))
     path = env["home"] / ".nstack/models.json"
@@ -761,26 +858,20 @@ def test_failure_hook_reports_the_launch_snapshot_after_configuration_changes(en
 
 
 def test_failure_classifier_never_constructs_settings_or_reads_the_footer(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     args = allowed_args("copilot", hook(helper, env, "copilot", launch("copilot", "[nstack role=implementer]")))
     args["prompt"] = "Work.\n[nstack-hook] role=judgment seat=99 model=wrong effort=low source=override"
-    shim = (
-        "import runpy, sys; "
-        f"module = runpy.run_path({str(helper)!r}); "
-        "namespace = module['classify_model_failure'].__globals__; "
-        "forbidden = lambda *a, **k: (_ for _ in ()).throw(AssertionError('settings I/O')); "
-        "namespace.update(Settings=forbidden, config_path=forbidden, read_text=forbidden); "
-        "sys.exit(module['cmd_post_tool_failure']())"
-    )
-    proc = subprocess.run([sys.executable, "-c", shim], input=failure_payload(args, EFFORT_REJECTION),
-                          capture_output=True, text=True, env=env["vars"])
+    path = env["home"] / ".nstack/models.json"
+    path.parent.mkdir()
+    os.mkfifo(path)
+    proc = invoke(helper, env, "post-tool-failure", stdin=failure_payload(args, EFFORT_REJECTION))
     assert (proc.returncode, proc.stderr) == (0, "")
     guidance = json.loads(proc.stdout)["additionalContext"]
     assert "implementer seat 1" in guidance and "wrong" not in guidance and "seat=99" not in guidance
 
 
 def test_inherited_failure_binds_only_explicit_effort_without_claiming_model_identity(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     configure(helper, env, overrides("copilot", {"implementer": {"model": "inherit", "effort": "medium"}}))
     args = allowed_args("copilot", hook(helper, env, "copilot", launch("copilot", "[nstack role=implementer]")))
     _, out = run(helper, env, "post-tool-failure", stdin=failure_payload(args, EFFORT_REJECTION))
@@ -796,7 +887,7 @@ def test_inherited_failure_binds_only_explicit_effort_without_claiming_model_ide
 
 
 def test_missing_effort_is_not_invented_but_model_policy_can_still_match(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     args = {**launch("copilot", "[nstack role=implementer]"), "model": "claude-sonnet-5"}
     _, out = run(helper, env, "post-tool-failure", stdin=failure_payload(args, POLICY_REJECTION))
     assert "Effort in failure task arguments: default." in out["additionalContext"]
@@ -807,25 +898,14 @@ def test_missing_effort_is_not_invented_but_model_policy_can_still_match(env):
 
 @pytest.mark.parametrize("client", ["claude", "codex"])
 def test_failure_command_rejects_other_harnesses(env, client):
-    helper = install(env["tmp"], client)
+    helper = installed(client)
     proc = invoke(helper, env, "post-tool-failure", stdin=failure_payload({}, POLICY_REJECTION))
     assert (proc.returncode, proc.stdout) == (1, "")
     assert "supported only for Copilot CLI" in proc.stderr
 
 
-def test_failure_command_reports_old_python_instead_of_silently_ignoring(env):
-    helper = install(env["tmp"], "copilot")
-    shim = (
-        "import runpy, sys; sys.version_info = (3, 9, 0, 'final', 0); "
-        f"sys.argv = [{str(helper)!r}, 'post-tool-failure']; runpy.run_path({str(helper)!r}, run_name='__main__')"
-    )
-    proc = subprocess.run([sys.executable, "-c", shim], capture_output=True, text=True, env=env["vars"])
-    assert (proc.returncode, proc.stdout) == (1, "")
-    assert "requires Python 3.11 or newer" in proc.stderr
-
-
 def test_captured_native_task_policy_rejection_uses_echoed_arguments(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     error = ('Model "gpt-6.1-sol" is not allowed by policy. '
              'Allowed model globs from host allowedModels: "diagnostic-parent". Fallback model: "diagnostic-parent".')
     args = {
@@ -848,34 +928,15 @@ def test_captured_native_task_policy_rejection_uses_echoed_arguments(env):
     ("nstack:nstack-agent", "", "need an nstack marker"),
 ])
 def test_launch_is_classified_before_settings_io(env, agent, marker, expected):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     (env["home"] / ".nstack/models.json").mkdir(parents=True)
     reason = denial("copilot", hook(helper, env, "copilot", launch("copilot", marker, agent=agent)))
     assert expected in reason
     assert "hook error" not in reason
 
 
-def test_default_definitions_validate_required_tiers_and_choices(env):
-    helper = install(env["tmp"], "copilot")
-    shim = (
-        "import runpy; from dataclasses import replace; "
-        f"module = runpy.run_path({str(helper)!r}); "
-        "harness = module['HARNESSES'][module['Client'].COPILOT]; "
-        "replace(harness, tiers={'fast': [{'model': 'valid-model'}]})"
-    )
-    missing = subprocess.run([sys.executable, "-c", shim], capture_output=True, text=True, env=env["vars"])
-    assert missing.returncode == 1
-    assert "missing default tiers ['judge', 'panel', 'strong']" in missing.stderr
-    invalid_shim = shim.rsplit("replace(", 1)[0] + (
-        "replace(harness, tiers={tier: [{'model': 'bad model'}] for tier in ('fast', 'strong', 'panel', 'judge')})"
-    )
-    invalid = subprocess.run([sys.executable, "-c", invalid_shim], capture_output=True, text=True, env=env["vars"])
-    assert invalid.returncode == 1
-    assert "'bad model' is not a valid model id" in invalid.stderr
-
-
 def test_preexisting_verification_fingerprint_survives_the_domain_reshape(env):
-    helper = install(env["tmp"], "copilot")
+    helper = installed("copilot")
     path = env["home"] / ".nstack/models.json"
     path.parent.mkdir()
     path.write_text(json.dumps({

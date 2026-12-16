@@ -1,0 +1,17 @@
+{
+  "baseline": "b79b38d34b9146fe579978658ceef255cc0747ee",
+  "plan_id": "3bfa9dc696c2d8ae",
+  "saved_sha256": "5c9b04414833c2f0e66fb49a0282cc6fd666b9d4cd2670f85492a82e481f780f",
+  "stale_plan_id": "e183a4c9df113c2c",
+  "fingerprint": "ee1f8595e34640742a56c3d96dd0733a02846d1c1866cbb3ca7e41e2e042cc99",
+  "default_hook": {
+    "permissionDecision": "allow",
+    "modifiedArgs": {
+      "agent_type": "nstack:nstack-reader",
+      "description": "[nstack role=review-panel-reviewer seat=2] probe",
+      "prompt": "Synthetic probe.\n\n[nstack-hook] role=review-panel-reviewer seat=2 agent=nstack-reader model=gpt-6.1-sol effort=high source=default\n",
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": "high"
+    }
+  }
+}

@@ -1,0 +1,1 @@
+{"schema_version":1,"clients":{"copilot":{"roles":{"review-panel-reviewer":[{"model":"alpha","effort":"high"},{"model":"beta","effort":"low"}]}}}}

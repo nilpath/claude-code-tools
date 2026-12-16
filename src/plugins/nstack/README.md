@@ -63,7 +63,7 @@ Each bundled script has one usage reference under its owning skill. Read it befo
 | `publish_draft.py` | [GitHub draft publisher](skills/nstack-flow/references/publish-draft.md) |
 | `worktree-audit.sh` | [Worktree audit](skills/nstack-flow/references/worktree-audit.md) |
 | `log.sh` | [Decision-log writer](skills/show-me-your-work/references/log.md) |
-| `nstack_config.py` | [Model configuration and hooks](skills/setup-nstack/references/nstack-config.md) |
+| `bin/nstack config` | [Model configuration and hooks](skills/setup-nstack/references/nstack-config.md) |
 
 Translated helpers retain CLI, stored-format and watcher behavior with Python help/error wording, deterministic UTF-16 count-label order and semantic JSON numeric/member formatting. Behavioral tests live in the repository's `tests/`, not the installed plugin. TypeScript-only compile-time proofs are not claimed for Python.
 
@@ -96,7 +96,7 @@ nstack works without setup: every delegated role has a built-in default model, a
 - Every nstack launch carries a role tag such as `[nstack role=review-panel-reviewer seat=2]`. That tag is all the skills know about model selection.
 - A plugin hook runs before every subagent launch. For a tagged launch it writes the role's model and effort into the launch call, routes read-only roles to `nstack-reader`, and tells the subagent which instructions to read first. Untagged launches pass through untouched.
 - At session start, the hook adds one context line listing each panel role's seats and models, so panel skills know how many seats to launch.
-- The [configuration helper](skills/setup-nstack/references/nstack-config.md) ships in the plugin's hooks directory, next to `hooks.json`.
+- Run the [configuration command](skills/setup-nstack/references/nstack-config.md) through this installation's `bin/nstack` launcher.
 - Overrides are stored per user in `~/.nstack/models.json`, per client (`claude`, `copilot`, `codex`). Run `setup-nstack` to change them; changes apply to the next launch, with no restart.
 - A configured model is not proof that the client used it. `setup-nstack` records a dispatch check only when the client itself shows which model ran.
 
@@ -116,16 +116,15 @@ This is guidance, not an enforced pause or cancellation. It does not cancel inde
 
 ## Requirements and limits
 
-- Python 3.11+ for the model hook, `setup-nstack`, and the standard-library orchestration, PR-watch and plan-checking helpers.
-- Automatic hooks use `pyenv exec python3` when `pyenv` is on `PATH`, otherwise `python3`. A pyenv failure does not trigger a retry with another interpreter.
+- The model hook and `setup-nstack` use a bundled executable selected by POSIX `sh` and `uname`. Neither Python nor Go is required for these commands. The six other Python helpers still require Python 3.11+.
 - The orchestration helper supports Linux and macOS only. Other platforms stop before store mutation or PID liveness checks; Python's Windows `os.kill(pid, 0)` is not a safe process probe.
 - `git`, an authenticated `gh` CLI for GitHub operations, and optional `origin` for the existing orchestration forge path. The unchanged Bash worktree audit also uses `jq`, `rg`, Unix utilities and its existing platform-specific metadata probes.
 - **Codex:** trust nstack's plugin hook once with `/hooks`. Until then, nstack agents reply that the hook did not run, and delegation stops.
 - Read access to the plugin's install directory: skills and subagents read their reference files there. Interactive sessions ask for approval; non-interactive runs must pre-approve it (for example, Copilot CLI's `--add-dir`).
-- The pre-tool model hook is verified for Copilot CLI and Claude Code plugins, and with the same hook command in Codex. Codex loading it from an installed plugin is not yet verified. Native Copilot use inside VS Code is unsupported. Copilot CLI in a VS Code terminal remains CLI usage.
+- Previous Python pre-tool routing was verified for Copilot CLI and Claude Code, and with the same hook command in Codex. A local native hook response does not verify installed client routing. Native Copilot use inside VS Code is unsupported. Copilot CLI in a VS Code terminal remains CLI usage.
 - Skill approvals do not control plugin hooks. Broad Claude shell grants for orchestration stay unchanged. Copilot skill approval emission is disabled, so those declarations do not become blanket CLI approvals. `show-me-your-work` preapproves only its rooted logger on Claude. Resolve its installed absolute path and use ordinary approval on Copilot CLI and Codex.
-- If `python3` is missing or older than 3.11, the launch and session-start hooks step aside rather than blocking other tools; nstack agents then report that the hook did not run. The Copilot failure command reports integration errors on stderr and exits 1. Missing, disabled, broken, or timed-out failure hooks leave normal host handling in place; no recovery question is guaranteed.
-- The rendered product hooks delivered recovery guidance in an isolated native task policy rejection, using pre-hook-rewritten arguments and JSON `additionalContext` with exit 0. The original failure stayed intact and no inference requests were made. Exit 2 dropped context on that runtime. Other reasoning rejection formats have static runtime evidence only. Copilot calling `ask_user` and waiting, asynchronous background rejection routing, and other failure delivery paths remain unverified.
+- If the native binary cannot start, the launch and session-start registrations step aside rather than blocking other tools; nstack agents then report that the hook did not run. The Copilot failure command reports integration errors on stderr and exits nonzero. Missing, disabled, broken, or timed-out failure hooks leave normal host handling in place; no recovery question is guaranteed.
+- The previous Python hook delivered recovery guidance in an isolated native task policy rejection, using pre-hook-rewritten arguments and JSON `additionalContext` with exit 0. The original failure stayed intact and no inference requests were made. Exit 2 dropped context on that runtime. Other reasoning rejection formats have static runtime evidence only. Copilot calling `ask_user` and waiting, asynchronous background rejection routing, and other failure delivery paths remain unverified.
 - `git` and an authenticated `gh` CLI for draft pull requests.
 - Copilot CLI namespaces plugin skill commands (`/nstack:how`, `/nstack:nstack-flow`), but the skill names the model sees (`how`, `why`, `swarm`, and the others) can still collide with skills from other plugins. In Copilot CLI's non-interactive prompt mode (`-p`), slash commands are not expanded into skills, so start `nstack-flow` and `setup-nstack` interactively.
 - Delegation quality depends on the session model following the skill's procedure. In testing, a small session model (`gpt-5-mini`) loaded an nstack skill and then answered inline without delegating; use a capable model for the coordinating session.
