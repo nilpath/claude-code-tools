@@ -49,13 +49,13 @@ Babysit can check or watch CI/reviews and execute covering-approved fixes. Obser
 
 [Opening a PR](skills/nstack-flow/playbooks/opening-a-pr.md) owns publication instructions. It preserves upstream's built-in PR-tool preference; the existing draft publisher is used only for the GitHub CLI publication path. No separate delivery guide or duplicate PR-body format is maintained.
 
-The copied playbooks use native helpers for orchestration bookkeeping and PR watching; neither needs Python or Go on the user's path. The plan checker uses Python's standard library, and the Bash worktree audit is unchanged. Orchestration keeps pstack's TSV/Markdown/JSON store and PID lock. Explicitly assigned program coordinators may launch child coordinators using inherited scope and existing configured roles. Playbook copies retain upstream content except for the operator-approved substitutions below.
+The copied playbooks use native helpers for orchestration bookkeeping, PR watching, and plan checking. None needs Python or Go on the user's path. The Bash worktree audit is unchanged. Orchestration keeps pstack's TSV/Markdown/JSON store and PID lock. Explicitly assigned program coordinators may launch child coordinators using inherited scope and existing configured roles. Playbook copies retain upstream content except for the operator-approved substitutions below.
 
 Each bundled helper has one usage reference under its owning skill. Read the installed reference before running the helper; playbooks retain when to run it and the required authority.
 
 | Helper | Usage reference |
 | --- | --- |
-| `check_plan.py` | [Plan checker](skills/nstack-flow/references/check-plan.md) |
+| `bin/nstack check-plan` | [Plan checker](skills/nstack-flow/references/check-plan.md) |
 | `bin/nstack orch` | [Orchestration bookkeeping](skills/nstack-flow/references/orch.md) |
 | `bin/nstack watch-pr` | [GitHub PR watcher](skills/nstack-flow/references/watch-pr.md) |
 | `bin/nstack reply-thread` | [GitHub comments and thread replies](skills/nstack-flow/references/reply-thread.md) |
@@ -116,7 +116,7 @@ This is guidance, not an enforced pause or cancellation. It does not cancel inde
 
 ## Requirements and limits
 
-- The `bin/nstack` commands in the helper table use a bundled executable selected by POSIX `sh` and `uname`. Neither Python nor Go is required for these commands. The remaining Python helpers require Python 3.11+.
+- The model hook and the `bin/nstack` commands in the helper table use a bundled executable selected by POSIX `sh` and `uname`. Neither Python nor Go is required for these commands. Previously saved plans that invoke `fetch_nstack_trunk.py` still need Python 3.11+ for that compatibility script.
 - The orchestration helper supports Linux and macOS only. Other platforms stop before store mutation or PID liveness checks.
 - `git`, an authenticated `gh` CLI for GitHub operations, and optional `origin` for the existing orchestration forge path. The unchanged Bash worktree audit also uses `jq`, `rg`, Unix utilities and its existing platform-specific metadata probes.
 - **Codex:** trust nstack's plugin hook once with `/hooks`. Until then, nstack agents reply that the hook did not run, and delegation stops.

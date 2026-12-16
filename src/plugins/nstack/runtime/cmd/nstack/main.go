@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/nilpath/nilpath-marketplace/nstack/internal/checkplan"
 	"github.com/nilpath/nilpath-marketplace/nstack/internal/config"
 	"github.com/nilpath/nilpath-marketplace/nstack/internal/fetch"
 	"github.com/nilpath/nilpath-marketplace/nstack/internal/orch"
@@ -12,9 +13,16 @@ import (
 	"github.com/nilpath/nilpath-marketplace/nstack/internal/watchpr"
 )
 
+// Set by buildkit from each harness's schedule_hourly policy.
+var scheduleHourlyClaude, scheduleHourlyCopilot, scheduleHourlyCodex string
+
 func main() {
 	if len(os.Args) >= 2 {
 		switch os.Args[1] {
+		case "check-plan":
+			os.Exit(checkplan.Run(os.Args[2:], os.Stdout, os.Stderr, map[string]string{
+				"claude": scheduleHourlyClaude, "copilot": scheduleHourlyCopilot, "codex": scheduleHourlyCodex,
+			}))
 		case "config":
 			os.Exit(config.Run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 		case "fetch-nstack-trunk":
@@ -29,6 +37,6 @@ func main() {
 			os.Exit(watchpr.Run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 		}
 	}
-	fmt.Fprintln(os.Stderr, "usage: nstack {config|fetch-nstack-trunk|orch|publish-draft|reply-thread|watch-pr} [arguments]")
+	fmt.Fprintln(os.Stderr, "usage: nstack {check-plan|config|fetch-nstack-trunk|orch|publish-draft|reply-thread|watch-pr} [arguments]")
 	os.Exit(2)
 }
