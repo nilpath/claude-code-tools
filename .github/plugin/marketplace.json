@@ -48,7 +48,7 @@
       "name": "git-tools",
       "source": "dist/copilot/plugins/git-tools",
       "description": "Git and GitHub workflow skills — commit conventions, advanced git operations, stacked PRs, worktrees, and gh-based PR review and comment handling.",
-      "version": "0.8.1",
+      "version": "0.9.0",
       "author": {
         "name": "Christoffer Ahrling",
         "url": "https://github.com/nilpath"
