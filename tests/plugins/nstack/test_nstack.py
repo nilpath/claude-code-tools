@@ -286,7 +286,9 @@ def test_only_setup_knows_about_the_hook_internals(harness):
         if md.relative_to(root / "skills").parts[0] == "setup-nstack":
             continue
         text = md.read_text()
-        for token in ("bin/nstack", "nstack_config", "hooks.json", "[nstack-hook]", "models.json", "nstack-reader"):
+        if re.search(r'(?:bin/nstack|<helper>)["`]? +config\b|command `config`', text):
+            leaks.append(f"{md.relative_to(root)}: config command")
+        for token in ("nstack_config", "hooks.json", "[nstack-hook]", "models.json", "nstack-reader"):
             if token in text:
                 leaks.append(f"{md.relative_to(root)}: {token}")
     assert leaks == []
@@ -357,8 +359,6 @@ def test_each_helper_has_one_local_usage_reference(harness):
         path for path in skills.glob("*/scripts/**/*")
         if path.is_file() and path.suffix in {".py", ".sh"}
     ]
-    hook = root / "bin/nstack"
-    scripts.append(hook)
     references = {
         path: {(path.parent / link).resolve() for link in LINK_RE.findall(path.read_text())}
         for path in skills.glob("*/references/*.md")
@@ -366,14 +366,20 @@ def test_each_helper_has_one_local_usage_reference(harness):
     readme_targets = {
         (root / link).resolve() for link in LINK_RE.findall((root / "README.md").read_text())
     }
-    for script in scripts:
-        owners = [path for path, targets in references.items() if script.resolve() in targets]
-        assert len(owners) == 1, (script, owners)
+    helpers = [(script, script.relative_to(skills).parts[0], None) for script in scripts]
+    helpers.extend((
+        (root / "bin/nstack", "setup-nstack", '`"<helper>" config roles`'),
+        (root / "bin/nstack", "nstack-flow", '/../../bin/nstack" reply-thread --hostname'),
+    ))
+    for executable, skill_name, invocation in helpers:
+        owners = [
+            path for path, targets in references.items() if executable.resolve() in targets
+            and (invocation is None or invocation in path.read_text())
+        ]
+        assert len(owners) == 1, (executable, invocation, owners)
         owner = owners[0]
-        if script == hook:
-            assert '`"<helper>" config roles`' in owner.read_text()
-        skill = skills / ("setup-nstack" if script == hook else script.relative_to(skills).parts[0])
-        assert owner.parent == skill / "references", (script, owner)
+        skill = skills / skill_name
+        assert owner.parent == skill / "references", (executable, owner)
         assert owner.resolve() in readme_targets, owner
         callers = [
             path for path in skill.rglob("*.md")
@@ -488,7 +494,6 @@ def test_scripts_are_executable(harness):
     root = plugin_dir(harness)
     for path in (
         root / "skills" / "nstack-flow" / "scripts" / "publish_draft.py",
-        root / "skills" / "nstack-flow" / "scripts" / "reply_thread.py",
         root / "skills" / "nstack-flow" / "scripts" / "fetch_nstack_trunk.py",
         root / "skills" / "nstack-flow" / "scripts" / "watch-pr" / "watch_pr.py",
         root / "skills" / "nstack-flow" / "scripts" / "orch" / "orch.py",
@@ -505,7 +510,6 @@ def test_converted_helpers_use_only_stdlib_and_run_without_site_packages(harness
         ("check_plan.py", [], 2),
         ("orch/orch.py", ["--help"], 0),
         ("watch-pr/watch_pr.py", ["--help"], 0),
-        ("reply_thread.py", ["--help"], 0),
         ("fetch_nstack_trunk.py", ["--help"], 0),
     )
     for name, args, expected_exit in cases:

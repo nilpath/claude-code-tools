@@ -1,0 +1,9 @@
+{
+  "stdout": "{\"hostname\":\"example.invalid\",\"repo\":\"acme/widgets\",\"pr\":48,\"root_comment_id\":123,\"ok\":true,\"outcome\":\"posted\",\"reply\":{\"id\":456,\"html_url\":\"https://example.invalid/acme/widgets/pull/48#discussion_r456\",\"user\":{\"login\":\"actual-poster\"}}}\n",
+  "argv": [
+    ["api", "--hostname", "example.invalid", "--method", "GET", "repos/acme/widgets/pulls/comments/123"],
+    ["api", "--hostname", "example.invalid", "--method", "GET", "repos/acme/widgets/pulls/48"],
+    ["api", "--hostname", "example.invalid", "--method", "POST", "repos/acme/widgets/pulls/48/comments/123/replies", "--input", "-"]
+  ],
+  "stdin": ["", "", "{\"body\": \"🤖 Automated post by `nstack`.\\n\\nTack, räven 🦊.\\r\\n  Keep \\\"quotes\\\", `code`, $(touch NEVER), and ; echo no.\\r\\n\"}"]
+}
