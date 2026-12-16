@@ -1,4 +1,4 @@
 name: nstack
-version: 0.4.0
+version: 0.4.1
 description: Portable engineering backbone adapted from pstack. An explicit coordinator with engineering, experiment, PR, orchestration, recovery, and cleanup playbooks; how/why grounding; deliberate delegation; evidence-driven verification; and per-role models.
 keywords: [workflow, coordinator, multi-agent, code-review, investigation, pstack]
