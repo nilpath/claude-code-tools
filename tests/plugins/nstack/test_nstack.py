@@ -357,9 +357,6 @@ def test_each_helper_has_one_local_usage_reference(harness):
         path for path in skills.glob("*/scripts/**/*")
         if path.is_file() and path.suffix in {".py", ".sh"}
     ]
-    forwarder = skills / "nstack-flow/scripts/fetch_nstack_trunk.py"
-    scripts.remove(forwarder)
-    assert not any(forwarder.name in path.read_text() for path in skills.rglob("*.md"))
     references = {
         path: {(path.parent / link).resolve() for link in LINK_RE.findall(path.read_text())}
         for path in skills.glob("*/references/*.md")
@@ -496,13 +493,9 @@ def test_no_template_or_foreign_harness_syntax(harness):
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
-def test_scripts_are_executable(harness):
-    root = plugin_dir(harness)
-    for path in (
-        root / "skills" / "nstack-flow" / "scripts" / "fetch_nstack_trunk.py",
-        root / "skills" / "nstack-flow" / "scripts" / "worktree-audit.sh",
-    ):
-        assert path.is_file() and os.access(path, os.X_OK), path
+def test_worktree_audit_is_executable(harness):
+    path = plugin_dir(harness) / "skills/nstack-flow/scripts/worktree-audit.sh"
+    assert path.is_file() and os.access(path, os.X_OK), path
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
@@ -511,7 +504,7 @@ def test_playbooks_link_to_helper_references_without_legacy_scripts(harness):
     scripts = flow / "scripts"
     assert not list(scripts.rglob("*.ts"))
     assert not list(scripts.rglob("*.mjs"))
-    for name in ("check_plan.py", "bootstrap.ts", "package.json", "bun.lock", "watch-pr/tsconfig.json", "watch-pr/watch_pr.py"):
+    for name in ("fetch_nstack_trunk.py", "check_plan.py", "bootstrap.ts", "package.json", "bun.lock", "watch-pr/tsconfig.json", "watch-pr/watch_pr.py"):
         assert not (scripts / name).exists()
     for path in (flow / "playbooks").glob("*.md"):
         text = path.read_text()
