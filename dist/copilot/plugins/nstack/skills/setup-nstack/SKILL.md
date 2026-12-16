@@ -10,7 +10,7 @@ Review and change the model and effort nstack uses for each delegated role in th
 
 nstack's plugin hook reads the `[nstack role=<role> seat=<n>]` tag on each launch of `nstack-agent`, sets the role's model and effort, and routes read-only roles to `nstack-reader`. At session start it adds an `nstack panels` line with each panel's seats. Overrides live in `~/.nstack/models.json`, per client. Model changes apply to the next launch, seat counts to new sessions.
 
-Read the [configuration helper reference](references/nstack-config.md) for its installed path, input format and result handling. Use its `<helper>` path in the steps below. Never hand-write `models.json`.
+Read required workflow rules from trunk. For executable usage, open `references/nstack-config.md` **from the active installed setup-nstack skill directory**, even when reading these instructions from trunk. Use the complete command prefix from that installed reference's `roles` example, including the interpreter or subcommand it specifies. Below, `<config-command>` means that prefix. Never guess a path, switch versions after failure, or hand-write `models.json`. Stop if a required rule, reference or executable is unavailable.
 
 
 ## Recover from a selection failure
@@ -31,7 +31,7 @@ Open a todolist with one entry per step before starting.
 
 ## 1. Load the current state
 
-Run `python3 --version`, then `python3 "<helper>" roles` (catalog, defaults, effort levels) and `python3 "<helper>" status` (effective model, effort, source, and verification per seat). Stop on Python below 3.11, or on `"ok": false` and show its `message` and `repair`.
+Run `<config-command> roles` (catalog, defaults, effort levels), then `<config-command> status` (effective model, effort, source, and verification per seat). Stop if either command fails. For `"ok": false`, show its `message` and `repair`.
 
 ## 2. Choose overrides
 
@@ -45,11 +45,11 @@ Panel roles take 2 to 6 seats (`candidate-graft-judge` 1 to 6). Repeating a mode
 
 Prepare the chosen overrides using the [helper's input format](references/nstack-config.md#administrative-commands). Include the complete set of overrides the user wants for this client.
 
-Run `python3 "<helper>" configure --input <overrides.json> --dry-run` and show each changed role's `before` and `after`. Fix validation errors with the user and preview again.
+Run `<config-command> configure --input <overrides.json> --dry-run` and show each changed role's `before` and `after`. Fix validation errors with the user and preview again.
 
 ## 4. Apply
 
-After the user confirms, run `python3 "<helper>" configure --input <overrides.json> --apply --plan-id <plan_id>`. On `stale_plan` (exit 5), preview again and get fresh confirmation. Delete the temp file.
+After the user confirms, run `<config-command> configure --input <overrides.json> --apply --plan-id <plan_id>`. On `stale_plan` (exit 5), preview again and get fresh confirmation. Delete the temp file.
 
 ## 5. Check dispatch
 
@@ -60,7 +60,7 @@ A configured model is not proof the client runs it. Probe at least one seat per 
 Reply with exactly one line: NSTACK-PROBE <role> <seat>
 ```
 
-Record the result with `python3 "<helper>" record-verification --role <role> --seat <n> --status <verified|failed> --evidence "<observation>"`. Record `failed` when the launch is blocked or the model is rejected, and show the error. Record `verified` only when the client shows which model served the launch (the subagent's model in the session log or timeline), and quote it. A subagent's claim about its own model is not evidence. Otherwise leave the seat unverified.
+Record the result with `<config-command> record-verification --role <role> --seat <n> --status <verified|failed> --evidence "<observation>"`. Record `failed` when the launch is blocked or the model is rejected, and show the error. Record `verified` only when the client shows which model served the launch (the subagent's model in the session log or timeline), and quote it. A subagent's claim about its own model is not evidence. Otherwise leave the seat unverified.
 
 ## 6. Report
 

@@ -1,20 +1,16 @@
 # Model configuration and hook helper
 
-[Script](../../../hooks/nstack_config.py).
+[Installed launcher](../../../bin/nstack), command `config`.
 Inspect or change the current client's role models and record dispatch evidence.
 The same file implements the plugin's automatic launch and session-start hooks.
-Requires Python 3.11+, standard library only.
+This command requires neither Python nor Go.
 
 ## Installed path
 
 Use the helper from this client's installed plugin, not the source checkout or
 a different installed version. It discovers its client from the neighboring
-plugin manifest. It lives under plugin hooks, not this skill's scripts.
-
-
-`<helper>` is the absolute path to `../../hooks/nstack_config.py`, resolved
-from the installed setup-nstack directory.
-
+plugin manifest. `<helper>` is the absolute path to `../../bin/nstack`, resolved
+from the installed setup-nstack directory (not the repository working directory).
 
 Replace `<helper>` in each command with that absolute path. Quote it and keep
 the repository working directory. `--help` and subcommand `--help` own the
@@ -24,13 +20,16 @@ exact argument schema.
 
 | Command | Result or effect |
 | --- | --- |
-| `python3 "<helper>" roles` | Role catalog, built-in defaults, supported efforts and configuration path |
-| `python3 "<helper>" status` | Effective model/effort, source and verification per role/seat |
-| `python3 "<helper>" configure --input <choices.json> --dry-run` | Preview changes and return `plan_id`, without writing |
-| `python3 "<helper>" configure --input <choices.json> --apply --plan-id <plan_id>` | Apply the exact confirmed preview |
-| `python3 "<helper>" record-verification --role <role> --seat <n> --status <verified-or-failed> --evidence "<observation>"` | Save evidence for the current model/effort at that seat |
+| `"<helper>" config roles` | Role catalog, built-in defaults, supported efforts and configuration path |
+| `"<helper>" config status` | Effective model/effort, source and verification per role/seat |
+| `"<helper>" config configure --input <choices.json> --dry-run` | Preview changes and return `plan_id`, without writing |
+| `"<helper>" config configure --input <choices.json> --apply --plan-id <plan_id>` | Apply the exact confirmed preview |
+| `"<helper>" config record-verification --role <role> --seat <n> --status <verified-or-failed> --evidence "<observation>"` | Save evidence for the current model/effort at that seat |
 
-Overrides live in `~/.nstack/models.json`, separately for each client.
+Overrides live in `$HOME/.nstack/models.json`, separately for each client.
+Set `NSTACK_HOME` to use `$NSTACK_HOME/models.json` instead. Administrative
+commands require a nonempty `NSTACK_HOME` or `HOME`; they fail rather than
+defaulting to `/.nstack`. For tests, set a private temporary settings root.
 Never hand-write that file. An input replaces this client's overrides as a
 whole, so include all roles that should differ from defaults. Empty `roles`
 clears them. Other clients are preserved.
@@ -55,6 +54,7 @@ temporary input afterward.
 
 Commands print JSON on stdout. Exit 0 means `ok: true`; classified failures
 return a nonzero exit and `errors` containing `code`, `message` and `repair`.
+Unexpected filesystem or UTF-8 errors use a nonzero exit and a native stderr diagnostic rather than a Python traceback.
 Invalid CLI usage exits 2. Stop on errors rather than guessing defaults or
 claiming a change applied. No-op configuration changes write nothing.
 
@@ -65,13 +65,11 @@ with its session payload. They emit client-specific hook JSON, not the
 administrative result format. Untagged launches pass through; tagged launches
 use the configured role/seat and append required-read guidance.
 
-All automatic hooks use `pyenv exec python3` when `pyenv` is on `PATH`.
-They use `python3` only when `pyenv` is unavailable.
-A pyenv failure does not trigger a retry with another interpreter.
+All automatic hooks use this installation's `bin/nstack` launcher and target binary. There is no interpreter fallback.
 The launch and session-start hooks retain their error isolation; the Copilot failure hook retains nonzero diagnostic exits.
 
 Hook execution is independent of skill frontmatter approvals. Hooks step aside
-on unsupported Python or unexpected launch/session-start hook failures; a missing verified hook
+on unexpected launch/session-start hook failures; a missing verified hook
 footer still blocks nstack delegates under their own instructions.
 Do not invoke these entrypoints as substitutes for host dispatch.
 

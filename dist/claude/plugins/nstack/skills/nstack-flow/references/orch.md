@@ -1,16 +1,17 @@
 # Orchestration bookkeeping
 
-[Script](../scripts/orch/orch.py). Keep the plain-file store used by
-[Orchestrate](../playbooks/orchestrate.md). Requires Python 3.11+ on Linux or
-macOS. Frontier resolution also uses `git` and the selected `gh` or `origin` CLI.
+[Installed launcher](../../../bin/nstack), command `orch`. Keep the plain-file
+store used by [Orchestrate](../playbooks/orchestrate.md) on Linux or macOS.
+The helper requires neither Python nor Go. Frontier resolution also uses `git`
+and the selected `gh` or `origin` CLI.
 
 ## Run
 
-Resolve the script from the installed nstack-flow directory without changing
+Resolve the launcher from the installed nstack-flow directory without changing
 the project working directory. In Orchestrate, `orch` means:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/nstack-flow/scripts/orch/orch.py" --store <artifact-directory> <command>
+"${CLAUDE_PLUGIN_ROOT}/skills/nstack-flow/../../bin/nstack" orch --store <artifact-directory> <command>
 ```
 
 `--store` or `ORCH_STORE` selects the store. Run `--help`, or a command family's
@@ -35,7 +36,7 @@ refs. Missing, ambiguous or non-linear chains fail instead of being guessed.
 
 ## Storage and side effects
 
-The script owns `units.tsv`, `ledger.tsv`, `inbox/`, `gates.md`,
+The helper owns `units.tsv`, `ledger.tsv`, `inbox/`, `gates.md`,
 `preferences.md`, `frontier.json` and derived `status.md`. It does not create
 the program's overview or decision trail, launch agents, schedule wakeups,
 publish PRs or merge anything.

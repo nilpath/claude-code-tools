@@ -33,7 +33,7 @@ Code-changing prompts below propose and stop for approval by default. The [sign-
 - `/nstack:review-panel the whole branch, but skeptically. don't change anything yet. no nitpicks unless it's a real bug or regression.` Read the dismissals too.
 - `/nstack:swarm check every package under <dir> against its check script. one worker per package. one report.`
 - `/nstack:nstack-flow finish <change> as a draft pr. small ordered commits, evidence in the description.` Publication stays draft-only.
-- `/nstack:nstack-flow babysit <repo>#<pr> for 20 minutes. check CI and reviews; propose uncovered fixes. do not post comments.` Ready and merge remain manual; observation does not grant fixing or rerun authority.
+- `/nstack:nstack-flow babysit <repo>#<pr> for 20 minutes. check CI and reviews; propose uncovered fixes. do not post comments.` Marking ready and auto-merge remain manual. Merging remains manual outside [Shipping](../../nstack-flow/playbooks/shipping.md). Observation does not grant fixing or rerun authority.
 
 ## Away and back
 

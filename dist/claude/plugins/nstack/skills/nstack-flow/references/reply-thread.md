@@ -1,16 +1,17 @@
 # GitHub comments and thread replies
 
-[Script](../scripts/reply_thread.py). Post one authorized GitHub review-thread
-reply or top-level PR comment with automation attribution. Requires Python
-3.11+ and an authenticated `gh`; no external Python packages.
+[Installed launcher](../../../bin/nstack), command `reply-thread`. Post one
+authorized GitHub review-thread reply or top-level PR comment with automation
+attribution. Requires an authenticated `gh`; neither Python nor Go is needed.
 
 ## Run
 
-Resolve the script from the installed nstack-flow directory. Keep the project
-working directory and write plain UTF-8 reply prose to a body file.
+Resolve `../../bin/nstack` from this installation's nstack-flow skill directory,
+not the project working directory. Keep the project working directory and
+write plain UTF-8 reply prose to a body file.
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/nstack-flow/scripts/reply_thread.py" --hostname <hostname> --repo <owner>/<repo> --pr <number> --comment-id <root-comment-id> --body-file <reply-file>
+"${CLAUDE_PLUGIN_ROOT}/skills/nstack-flow/../../bin/nstack" reply-thread --hostname <hostname> --repo <owner>/<repo> --pr <number> --comment-id <root-comment-id> --body-file <reply-file>
 ```
 
 Use `--help` for the exact CLI schema. Exactly one of `--comment-id` and
@@ -31,7 +32,7 @@ The helper adds ``🤖 Automated post by `nstack`.`` Pass optional
 `--model <model-id>` only with evidence of the executing model, not a configured
 role or seat. That produces
 ``🤖 Automated post by `nstack`, model `<model-id>`.``
-The script checks formatting, not the truth of that evidence.
+The helper checks formatting, not the truth of that evidence.
 
 Only recognized leading helper banners are replaced, so formatting twice does
 not stack attribution. The remaining body and input file stay unchanged.
