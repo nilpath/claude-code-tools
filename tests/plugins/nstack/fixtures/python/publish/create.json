@@ -1,0 +1,46 @@
+{
+  "status": 0,
+  "stdout": "{\n  \"ok\": true,\n  \"action\": \"created\",\n  \"url\": \"https://example.invalid/acme/demo/pull/1\",\n  \"number\": 1,\n  \"is_draft\": true,\n  \"base\": \"main\",\n  \"branch\": \"nstack/demo\",\n  \"head_sha\": \"$HEAD\",\n  \"uncommitted_changes_left\": false\n}\n",
+  "stderr": "",
+  "events": [
+    [
+      "auth",
+      "status"
+    ],
+    [
+      "push",
+      "refs/heads/nstack/demo",
+      "$HEAD"
+    ],
+    [
+      "pr",
+      "list",
+      "--head",
+      "nstack/demo",
+      "--state",
+      "open",
+      "--json",
+      "number,url,isDraft,baseRefName,isCrossRepository"
+    ],
+    [
+      "pr",
+      "create",
+      "--draft",
+      "--base",
+      "main",
+      "--head",
+      "nstack/demo",
+      "--title",
+      "Demo",
+      "--body-file",
+      "$BODY"
+    ],
+    [
+      "pr",
+      "view",
+      "1",
+      "--json",
+      "number,url,isDraft,headRefOid,baseRefName,state"
+    ]
+  ]
+}

@@ -60,7 +60,7 @@ Each bundled helper has one usage reference under its owning skill. Read the ins
 | `watch-pr/watch_pr.py` | [GitHub PR watcher](skills/nstack-flow/references/watch-pr.md) |
 | `bin/nstack reply-thread` | [GitHub comments and thread replies](skills/nstack-flow/references/reply-thread.md) |
 | `bin/nstack fetch-nstack-trunk` | [Fetching bundled files from trunk](skills/nstack-flow/references/fetch-nstack-trunk.md) |
-| `publish_draft.py` | [GitHub draft publisher](skills/nstack-flow/references/publish-draft.md) |
+| `bin/nstack publish-draft` | [GitHub draft publisher](skills/nstack-flow/references/publish-draft.md) |
 | `worktree-audit.sh` | [Worktree audit](skills/nstack-flow/references/worktree-audit.md) |
 | `log.sh` | [Decision-log writer](skills/show-me-your-work/references/log.md) |
 | `bin/nstack config` | [Model configuration and hooks](skills/setup-nstack/references/nstack-config.md) |

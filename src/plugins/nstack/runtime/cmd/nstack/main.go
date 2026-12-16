@@ -6,6 +6,7 @@ import (
 
 	"github.com/nilpath/nilpath-marketplace/nstack/internal/config"
 	"github.com/nilpath/nilpath-marketplace/nstack/internal/fetch"
+	"github.com/nilpath/nilpath-marketplace/nstack/internal/publish"
 	"github.com/nilpath/nilpath-marketplace/nstack/internal/reply"
 )
 
@@ -16,10 +17,12 @@ func main() {
 			os.Exit(config.Run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 		case "fetch-nstack-trunk":
 			os.Exit(fetch.Run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+		case "publish-draft":
+			os.Exit(publish.Run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 		case "reply-thread":
 			os.Exit(reply.Run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 		}
 	}
-	fmt.Fprintln(os.Stderr, "usage: nstack {config|fetch-nstack-trunk|reply-thread} [arguments]")
+	fmt.Fprintln(os.Stderr, "usage: nstack {config|fetch-nstack-trunk|publish-draft|reply-thread} [arguments]")
 	os.Exit(2)
 }
