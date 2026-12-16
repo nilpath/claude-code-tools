@@ -2,6 +2,25 @@
 
 Component release notes are generated above the legacy boundary.
 
+## git-tools/v0.9.0
+
+### Added
+
+- Add twelve native playbooks (#48) ([fe42ad5](https://github.com/nilpath/nilpath-marketplace/commit/fe42ad5e727d619d9d3e34774ba03c5aee7bd67d))
+
+- Support native skill authoring ([5fcb46a](https://github.com/nilpath/nilpath-marketplace/commit/5fcb46ace36f3d6582ec82b374b3e8009ddafe6b))
+
+- Support native skill authoring (#55) ([5f90eca](https://github.com/nilpath/nilpath-marketplace/commit/5f90eca0921a0340d46cc0b2f26aaca6934979ce))
+
+- Attribute reply-to-thread.sh replies (#70) ([630b3d5](https://github.com/nilpath/nilpath-marketplace/commit/630b3d5873b9285bf54d7f0dce568de45ea44da0))
+
+- Package release-owned Go binaries (#62) ([17e89b6](https://github.com/nilpath/nilpath-marketplace/commit/17e89b6df17264b24d882ef64db20878f43437ca))
+
+
+### Fixed
+
+- Separate source PRs from explicit plugin releases (#50) ([09e4ef5](https://github.com/nilpath/nilpath-marketplace/commit/09e4ef5fd69929abcec3b1544ec111ce5fe355fa))
+
 ## nstack/v0.3.0
 
 ### Added

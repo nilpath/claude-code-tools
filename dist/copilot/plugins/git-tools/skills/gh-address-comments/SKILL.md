@@ -73,12 +73,19 @@ For each selected comment:
 
 ### Step 5: Reply to Addressed Comments
 
-After applying fixes, reply to the review threads to acknowledge:
+Take the host from `pull_request.url` in the fetch output. If it is not `github.com`, pass `--hostname <host>`.
+After applying fixes, reply to the review threads to acknowledge them:
 
 ```bash
 # For each addressed thread (use the thread id from fetch-comments.sh)
 "<gh-address-comments skill directory>/scripts/reply-to-thread.sh" "$THREAD_ID" "Fixed in this commit"
 ```
+
+The script adds ``🤖 Automated post by `git-tools`.`` and a blank line before the reply.
+It removes repeated leading banners of its own before adding one.
+Pass `--model <id>` only when you have evidence of the actually executing model, not a configured role.
+For replies containing quotes, backticks, or `$`, use `--body-file <path>`.
+The script does not modify the file.
 
 **Suggested reply formats:**
 
@@ -154,7 +161,8 @@ Reply to a PR review thread after addressing feedback.
 **Usage:**
 
 ```bash
-"<gh-address-comments skill directory>/scripts/reply-to-thread.sh" <thread_id> <body>
+"<gh-address-comments skill directory>/scripts/reply-to-thread.sh" [--hostname <host>] [--model <id>] <thread_id> <body>
+"<gh-address-comments skill directory>/scripts/reply-to-thread.sh" [--hostname <host>] [--model <id>] --body-file <path> <thread_id>
 ```
 
 **Arguments:**
@@ -163,13 +171,21 @@ Reply to a PR review thread after addressing feedback.
 |----------|-------------|
 | `thread_id` | The review thread ID from `fetch-comments.sh` (e.g., `PRRT_kwDO...`) |
 | `body` | The reply message text |
+| `--body-file <path>` | Read the reply from a file instead of the positional body |
+| `--model <id>` | Add the observed executing model to the banner |
+| `--hostname <host>` | Select the host. Defaults to `GH_HOST`, then `github.com` |
+
+Take the host from `pull_request.url` in the fetch output. If it is not `github.com`, pass `--hostname <host>`.
+With `--model <id>`, the banner is ``🤖 Automated post by `git-tools`, model `<id>`.``.
+The model must be nonblank and contain no backticks or control characters.
+The script rejects bodies that are not valid UTF-8.
 
 **Output:**
 
 ```json
 {
   "id": "PRRC_...",
-  "body": "Fixed in commit abc123",
+  "body": "🤖 Automated post by `git-tools`.\n\nFixed in commit abc123",
   "url": "https://github.com/owner/repo/pull/123#discussion_r12345",
   "author": "your-username",
   "createdAt": "2024-01-15T10:30:00Z"
@@ -191,9 +207,18 @@ The script returns JSON errors:
 {
   "error": true,
   "message": "gh CLI not authenticated. Run 'gh auth login' first.",
-  "code": "AUTH_REQUIRED"
+  "code": "AUTH_REQUIRED",
+  "outcome": "not_attempted",
+  "hostname": "github.com"
 }
 ```
+
+Reply errors use `not_attempted` before posting and `uncertain` after the mutation starts.
+The `hostname` field identifies the selected host. Mutation errors include a `detail` field with the GitHub error message or stderr.
+The `JQ_NOT_INSTALLED` error does not include `hostname`.
+An uncertain result includes a `repair` message.
+Inspect the thread on the selected hostname before retrying an uncertain result.
+The script never retries. Repeating a call can create a duplicate reply.
 
 **Error codes:**
 
@@ -205,6 +230,8 @@ The script returns JSON errors:
 | `NOT_GIT_REPO` | Not in a git repository |
 | `NO_PR` | No PR found for current branch |
 | `API_ERROR` | GitHub API error |
+| `INVALID_INPUT` | Invalid arguments, model, hostname, or body |
+| `INVALID_RECEIPT` | Returned comment does not match the reply |
 
 ## Guidelines
 
@@ -221,6 +248,7 @@ The script returns JSON errors:
 
 - `gh` CLI installed and authenticated (`gh auth login`)
 - `jq` for JSON processing
+- `iconv` for UTF-8 validation
 - Git repository with GitHub remote
 - Open PR for current branch (or specify PR number)
 

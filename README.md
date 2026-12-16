@@ -8,7 +8,7 @@ Native Copilot use inside VS Code is not supported. Copilot CLI in a VS Code ter
 
 | Plugin | Version | Contents | Claude Code | Copilot | Codex |
 | --- | --- | --- | --- | --- | --- |
-| **git-tools** | 0.8.1 | 6 git/gh workflow skills | ✅ | ✅ | ✅ |
+| **git-tools** | 0.9.0 | 6 git/gh workflow skills | ✅ | ✅ | ✅ |
 | **engineering-workflow** | 0.8.2 | research→plan→implement→review pipeline: 5 skills, 10 agents, context7 MCP | ✅ | ✅¹ | ✅¹ |
 | **documentation** | 0.8.0 | writing-documentation + mermaid skills, doc-writer/doc-auditor agents | ✅ | ✅¹ | ✅¹ |
 | **authoring-tools** | 0.9.0 | Native creating-skills; Claude-only creating-agents | ✅ | Source³ | Source³ |
