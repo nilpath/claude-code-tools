@@ -1,0 +1,86 @@
+{
+  "commander-acceptance-and-environment": {
+    "14": {
+      "stderr": "usage: orch unit list [-h] [--state STATE] [--track TRACK]\norch unit list: error: unrecognized arguments: -- --json\n"
+    },
+    "18": {
+      "stderr": "error: set --repo <dir> or ORCH_REPO\nusage: orch [-h] [--store <dir>] [--json] [--force]\n            {unit,ledger,inbox,gate,frontier,standing,init,status} ...\n\nPlain-file orchestrate bookkeeping\n\npositional arguments:\n  {unit,ledger,inbox,gate,frontier,standing,init,status}\n    unit                manage unit\n    ledger              manage ledger\n    inbox               manage inbox\n    gate                manage gate\n    frontier            manage frontier\n    standing            manage standing\n    init                initialize the store\n    status              render status.md and print a summary\n\noptions:\n  -h, --help            show this help message and exit\n  --store <dir>         store directory (or ORCH_STORE)\n  --json                print complete rows as JSON\n  --force               steal an existing store lock\n"
+    },
+    "22": {
+      "stderr": "error: set --store <dir> or ORCH_STORE\nusage: orch [-h] [--store <dir>] [--json] [--force]\n            {unit,ledger,inbox,gate,frontier,standing,init,status} ...\n\nPlain-file orchestrate bookkeeping\n\npositional arguments:\n  {unit,ledger,inbox,gate,frontier,standing,init,status}\n    unit                manage unit\n    ledger              manage ledger\n    inbox               manage inbox\n    gate                manage gate\n    frontier            manage frontier\n    standing            manage standing\n    init                initialize the store\n    status              render status.md and print a summary\n\noptions:\n  -h, --help            show this help message and exit\n  --store <dir>         store directory (or ORCH_STORE)\n  --json                print complete rows as JSON\n  --force               steal an existing store lock\n"
+    },
+    "25": {
+      "stderr": "usage: orch unit add [-h] --track TRACK [--brief BRIEF] id\norch unit add: error: the following arguments are required: --track\n"
+    },
+    "26": {
+      "stderr": "usage: orch unit add [-h] --track TRACK [--brief BRIEF] id\norch unit add: error: argument --track: expected one argument\n"
+    },
+    "27": {
+      "stderr": "usage: orch unit add [-h] --track TRACK [--brief BRIEF] id\norch unit add: error: unrecognized arguments: extra\n"
+    },
+    "28": {
+      "stderr": "usage: orch unit get [-h] id\norch unit get: error: unrecognized arguments: -x\n"
+    },
+    "29": {
+      "stderr": "usage: orch unit [-h] {add,set,get,list,counts} ...\norch unit: error: unrecognized arguments: --state\n"
+    },
+    "30": {
+      "stderr": "usage: orch [-h] [--store <dir>] [--json] [--force]\n            {unit,ledger,inbox,gate,frontier,standing,init,status} ...\norch: error: unrecognized arguments: --track\n"
+    },
+    "31": {
+      "stderr": "usage: orch unit list [-h] [--state STATE] [--track TRACK]\norch unit list: error: unrecognized arguments: --j\n"
+    },
+    "32": {
+      "stderr": "usage: orch unit list [-h] [--state STATE] [--track TRACK]\norch unit list: error: unrecognized arguments: -hxxx\n"
+    },
+    "33": {
+      "stderr": "usage: orch unit list [-h] [--state STATE] [--track TRACK]\norch unit list: error: unrecognized arguments: --json=false\n"
+    },
+    "34": {
+      "stderr": "usage: orch unit list [-h] [--state STATE] [--track TRACK]\norch unit list: error: unrecognized arguments: extra\n"
+    },
+    "35": {
+      "stderr": "usage: orch [-h] [--store <dir>] [--json] [--force]\n            {unit,ledger,inbox,gate,frontier,standing,init,status} ...\norch: error: argument command: invalid choice: 'help' (choose from 'unit', 'ledger', 'inbox', 'gate', 'frontier', 'standing', 'init', 'status')\n"
+    },
+    "36": {
+      "stderr": "usage: orch unit list [-h] [--state STATE] [--track TRACK]\norch unit list: error: unrecognized arguments: -- --json\n"
+    },
+    "37": {
+      "stderr": "usage: orch unit list [-h] [--state STATE] [--track TRACK]\norch unit list: error: unrecognized arguments: -- --json\n"
+    },
+    "38": {
+      "stderr": "usage: orch frontier set [-h] [--repo <dir>] [--forge <forge>] [--prs <n,...>]\norch frontier set: error: argument --forge: invalid choice: 'gt' (choose from 'gh', 'origin')\n"
+    },
+    "39": {
+      "stderr": "usage: orch frontier set [-h] [--repo <dir>] [--forge <forge>] [--prs <n,...>]\norch frontier set: error: argument --prs: requires a comma-separated PR list\n"
+    },
+    "40": {
+      "stderr": "error: a valid command is required\nusage: orch [-h] [--store <dir>] [--json] [--force]\n            {unit,ledger,inbox,gate,frontier,standing,init,status} ...\n\nPlain-file orchestrate bookkeeping\n\npositional arguments:\n  {unit,ledger,inbox,gate,frontier,standing,init,status}\n    unit                manage unit\n    ledger              manage ledger\n    inbox               manage inbox\n    gate                manage gate\n    frontier            manage frontier\n    standing            manage standing\n    init                initialize the store\n    status              render status.md and print a summary\n\noptions:\n  -h, --help            show this help message and exit\n  --store <dir>         store directory (or ORCH_STORE)\n  --json                print complete rows as JSON\n  --force               steal an existing store lock\n"
+    },
+    "41": {
+      "stdout": "usage: orch [-h] [--store <dir>] [--json] [--force]\n            {unit,ledger,inbox,gate,frontier,standing,init,status} ...\n\nPlain-file orchestrate bookkeeping\n\npositional arguments:\n  {unit,ledger,inbox,gate,frontier,standing,init,status}\n    unit                manage unit\n    ledger              manage ledger\n    inbox               manage inbox\n    gate                manage gate\n    frontier            manage frontier\n    standing            manage standing\n    init                initialize the store\n    status              render status.md and print a summary\n\noptions:\n  -h, --help            show this help message and exit\n  --store <dir>         store directory (or ORCH_STORE)\n  --json                print complete rows as JSON\n  --force               steal an existing store lock\n"
+    },
+    "42": {
+      "stdout": "usage: orch frontier set [-h] [--repo <dir>] [--forge <forge>] [--prs <n,...>]\n\nset frontier\n\noptions:\n  -h, --help       show this help message and exit\n  --repo <dir>\n  --forge <forge>\n  --prs <n,...>\n"
+    },
+    "43": {
+      "stdout": "usage: orch unit get [-h] id\n\nget unit\n\npositional arguments:\n  id\n\noptions:\n  -h, --help  show this help message and exit\n"
+    },
+    "44": {
+      "stderr": "error: set --store <dir> or ORCH_STORE\nusage: orch [-h] [--store <dir>] [--json] [--force]\n            {unit,ledger,inbox,gate,frontier,standing,init,status} ...\n\nPlain-file orchestrate bookkeeping\n\npositional arguments:\n  {unit,ledger,inbox,gate,frontier,standing,init,status}\n    unit                manage unit\n    ledger              manage ledger\n    inbox               manage inbox\n    gate                manage gate\n    frontier            manage frontier\n    standing            manage standing\n    init                initialize the store\n    status              render status.md and print a summary\n\noptions:\n  -h, --help            show this help message and exit\n  --store <dir>         store directory (or ORCH_STORE)\n  --json                print complete rows as JSON\n  --force               steal an existing store lock\n"
+    }
+  },
+  "gh-linear-frontier-and-pinning": {
+    "6": {
+      "stdout": "{\n  \"units\": [],\n  \"ledger\": [],\n  \"frontier\": {\n    \"generation\": 2,\n    \"prs\": [\n      {\n        \"branches\": \"stack/merged\",\n        \"sha\": \"70fb286508c49ff4ca0f76bb0a732e5593014198\",\n        \"state\": \"MERGED\",\n        \"pr\": 10\n      },\n      {\n        \"branches\": \"stack/closed\",\n        \"sha\": \"9486c7a76a95a4fccb48d220cee9fdeecb1b3ec6\",\n        \"state\": \"CLOSED\",\n        \"pr\": 13\n      },\n      {\n        \"branches\": \"stack/open\",\n        \"sha\": \"7ee657dd84d43c951dbf984cd4df8aedac5c321e\",\n        \"state\": \"OPEN\",\n        \"pr\": 11\n      },\n      {\n        \"branches\": \"stack/draft\",\n        \"sha\": \"fa8bd3dfaa072f25cdf9c5a250851e963b90ac58\",\n        \"state\": \"OPEN\",\n        \"pr\": 14\n      }\n    ],\n    \"lowestUnmerged\": 11\n  },\n  \"gates\": [],\n  \"summary\": {\n    \"unitStates\": {},\n    \"ledgerVerdicts\": {},\n    \"frontierGeneration\": 2,\n    \"openGateIds\": []\n  },\n  \"changed\": \"first render\"\n}\n"
+    }
+  },
+  "origin-linear-frontier-and-pinning": {
+    "2": {
+      "stdout": "{\n  \"generation\": 1,\n  \"prs\": [\n    {\n      \"branches\": \"stack/merged\",\n      \"sha\": \"70fb286508c49ff4ca0f76bb0a732e5593014198\",\n      \"state\": \"MERGED\",\n      \"pr\": 10\n    },\n    {\n      \"branches\": \"stack/closed\",\n      \"sha\": \"9486c7a76a95a4fccb48d220cee9fdeecb1b3ec6\",\n      \"state\": \"CLOSED\",\n      \"pr\": 13\n    },\n    {\n      \"branches\": \"stack/open\",\n      \"sha\": \"7ee657dd84d43c951dbf984cd4df8aedac5c321e\",\n      \"state\": \"OPEN\",\n      \"pr\": 11\n    },\n    {\n      \"branches\": \"stack/draft\",\n      \"sha\": \"fa8bd3dfaa072f25cdf9c5a250851e963b90ac58\",\n      \"state\": \"OPEN\",\n      \"pr\": 14\n    }\n  ],\n  \"lowestUnmerged\": 11\n}\n"
+    },
+    "4": {
+      "stdout": "{\n  \"units\": [],\n  \"ledger\": [],\n  \"frontier\": {\n    \"generation\": 2,\n    \"prs\": [\n      {\n        \"branches\": \"stack/merged\",\n        \"sha\": \"70fb286508c49ff4ca0f76bb0a732e5593014198\",\n        \"state\": \"MERGED\",\n        \"pr\": 10\n      },\n      {\n        \"branches\": \"stack/closed\",\n        \"sha\": \"9486c7a76a95a4fccb48d220cee9fdeecb1b3ec6\",\n        \"state\": \"CLOSED\",\n        \"pr\": 13\n      },\n      {\n        \"branches\": \"stack/open\",\n        \"sha\": \"7ee657dd84d43c951dbf984cd4df8aedac5c321e\",\n        \"state\": \"OPEN\",\n        \"pr\": 11\n      },\n      {\n        \"branches\": \"stack/draft\",\n        \"sha\": \"fa8bd3dfaa072f25cdf9c5a250851e963b90ac58\",\n        \"state\": \"OPEN\",\n        \"pr\": 14\n      }\n    ],\n    \"lowestUnmerged\": 11\n  },\n  \"gates\": [],\n  \"summary\": {\n    \"unitStates\": {},\n    \"ledgerVerdicts\": {},\n    \"frontierGeneration\": 2,\n    \"openGateIds\": []\n  },\n  \"changed\": \"first render\"\n}\n"
+    }
+  }
+}
