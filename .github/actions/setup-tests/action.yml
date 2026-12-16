@@ -1,0 +1,16 @@
+name: Set up marketplace tests
+description: Install the repository's Python test tools on this runner
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7.1.0
+      with:
+        python-version: "3.11"
+    - uses: astral-sh/setup-uv@v10.3.3
+      with:
+        version: "0.12.23"
+        python-version: "3.11"
+    - shell: bash
+      run: |
+        make install VENV="$RUNNER_TEMP/nilpath-ci"
+        echo "$RUNNER_TEMP/nilpath-ci/bin" >> "$GITHUB_PATH"

@@ -7,7 +7,7 @@ ROOT = Path(__file__).parent.parent
 
 _preview = TemporaryDirectory(prefix="nilpath-tests-")
 RENDERED_ROOT = Path(_preview.name)
-build(ROOT, out_root=RENDERED_ROOT)
+build(ROOT, out_root=RENDERED_ROOT, native=set())
 CLAUDE_PLUGINS_DIR = RENDERED_ROOT / "dist" / "claude" / "plugins"
 PLUGIN_DIRS = sorted(p for p in CLAUDE_PLUGINS_DIR.iterdir() if p.is_dir())
 

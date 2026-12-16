@@ -12,11 +12,10 @@ import subprocess
 import sys
 
 import pytest
+from paths import ROOT
 
-
-ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src/plugins/nstack/skills/nstack-flow/scripts/watch-pr/watch_pr.py"
-FIXTURES = ROOT / "tests/fixtures/nstack-python/watcher"
+FIXTURES = Path(__file__).parent / "fixtures/python/watcher"
 
 
 def load_oracle(filename, **json_options):

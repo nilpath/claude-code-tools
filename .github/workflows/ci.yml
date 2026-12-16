@@ -11,75 +11,116 @@ permissions:
   contents: read
 
 jobs:
+  exact-release:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/ci-exact-release.yml
+
   pr-title:
-    if: github.event_name == 'pull_request'
+    needs: exact-release
+    if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          path: candidate
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/checkout@v7.0.1
-        with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: trusted
-          fetch-depth: 0
           persist-credentials: false
       - name: Check Conventional Commit title
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: sh trusted/tools/pr_conventions.sh --title "$PR_TITLE"
-      - uses: actions/setup-python@v7.1.0
-        if: startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository
+      - uses: actions/checkout@v7.0.1
+        if: needs.exact-release.result == 'skipped'
         with:
-          python-version: "3.11"
-      - uses: astral-sh/setup-uv@v10.3.3
-        if: startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository
-        with:
-          version: "0.12.23"
-          python-version: "3.11"
-      - name: Check exact prepared release with trusted base tools
-        id: release-check
-        if: startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository
-        working-directory: trusted
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
-        run: |
-          make install VENV="$RUNNER_TEMP/nilpath-check"
-          git fetch --no-tags ../candidate "$HEAD_SHA"
-          export PATH="$RUNNER_TEMP/nilpath-check/bin:$PATH"
-          "$RUNNER_TEMP/nilpath-check/bin/python" tools/prepare_release.py \
-            --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --head-ref "$HEAD_REF" --check
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
       - name: Check generated files
-        working-directory: candidate
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          EXACT_RELEASE: ${{ steps.release-check.outcome == 'success' }}
+          EXACT_RELEASE: ${{ needs.exact-release.result }}
         run: |
-          if [ "$EXACT_RELEASE" = true ]; then
-            echo "Exact selected-plugin release output was validated with trusted base tools."
-          else
-            sh tools/check_generated.sh "$BASE_SHA"
-          fi
+          case "$EXACT_RELEASE" in
+            success) echo "Exact release validated with protected base tools." ;;
+            skipped) cd candidate && sh ../trusted/tools/check_generated.sh "$BASE_SHA" ;;
+            *) echo "Exact release verification did not pass: $EXACT_RELEASE" >&2; exit 1 ;;
+          esac
 
-  test-static:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      suites: ${{ steps.select.outputs.suites }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BASE: ${{ github.event.before }}
+        run: python3 tools/ci_suites.py >> "$GITHUB_OUTPUT"
+
+  common:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-python@v7.1.0
-        with:
-          python-version: "3.11"
-      - uses: astral-sh/setup-uv@v10.3.3
-        with:
-          version: "0.12.23"
-          python-version: "3.11"
-      - run: make install VENV="$RUNNER_TEMP/nilpath-ci"
-      - name: Test a fresh temporary render
-        run: make test-static VENV="$RUNNER_TEMP/nilpath-ci"
+      - uses: ./.github/actions/setup-tests
+      - run: nilpath-build validate
+      - run: pytest tests/ --ignore=tests/plugins -m 'not behavioral and not native_compiler'
+
+  buildkit:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.suites), 'buildkit')
+    uses: ./.github/workflows/ci-buildkit.yml
+
+  authoring-tools:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.suites), 'authoring-tools')
+    uses: ./.github/workflows/ci-authoring-tools.yml
+
+  documentation:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.suites), 'documentation')
+    uses: ./.github/workflows/ci-documentation.yml
+
+  engineering-workflow:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.suites), 'engineering-workflow')
+    uses: ./.github/workflows/ci-engineering-workflow.yml
+
+  git-tools:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.suites), 'git-tools')
+    uses: ./.github/workflows/ci-git-tools.yml
+
+  nstack:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.suites), 'nstack')
+    uses: ./.github/workflows/ci-nstack.yml
+
+  test-static:
+    needs: [changes, common, buildkit, authoring-tools, documentation, engineering-workflow, git-tools, nstack]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every selected suite to pass
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        shell: python
+        run: |
+          import json, os, sys
+          jobs = json.loads(os.environ["JOBS"])
+          if jobs["changes"]["result"] != "success":
+              sys.exit("Could not select suites")
+          required = {"common", "changes", *json.loads(jobs["changes"]["outputs"]["suites"])}
+          for job in sorted(required | jobs.keys()):
+              actual = jobs.get(job, {}).get("result", "missing")
+              expected = "success" if job in required else "skipped"
+              if actual != expected:
+                  sys.exit(f"{job}: expected {expected}, got {actual}")

@@ -1,25 +1,13 @@
-"""Behavioral tests: invoke Claude CLI and assert skill/agent invocation sequences."""
+"""Run a plugin-owned behavioral fixture through Claude CLI."""
 
 from pathlib import Path
 import yaml
-import pytest
 from behavioral.runner import run_skill_test
 from behavioral.assertions import assert_required_invocations, assert_expected_sequence
-from paths import CLAUDE_PLUGINS_DIR, PLUGIN_DIRS
-
-FIXTURES_DIR = Path(__file__).parent / "fixtures" / "behavioral"
-PLUGINS_ROOT = CLAUDE_PLUGINS_DIR
+from paths import PLUGIN_DIRS
 
 
-def _collect_fixtures() -> list[Path]:
-    if not FIXTURES_DIR.exists():
-        return []
-    return sorted(p for p in FIXTURES_DIR.iterdir() if p.is_dir())
-
-
-@pytest.mark.behavioral
-@pytest.mark.parametrize("fixture_dir", _collect_fixtures(), ids=lambda p: p.name)
-def test_behavioral(fixture_dir: Path):
+def run_behavioral_fixture(fixture_dir: Path):
     prompt_file = fixture_dir / "prompt.md"
     expectations_file = fixture_dir / "expectations.yaml"
     context_dir = fixture_dir / "context"

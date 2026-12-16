@@ -13,6 +13,7 @@ import open_release as opening
 import prepare_release as preparing
 import tag_release as tagging
 from buildkit.build import build
+from native_fixture import add_runtime
 
 
 def command(root, *args):
@@ -29,6 +30,15 @@ def write(root, path, text):
     target = root / path
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text)
+
+
+def check_ci_release(root, base, head):
+    return subprocess.run(
+        [sys.executable, str(root / "tools/prepare_release.py"),
+         "--base-sha", base, "--head-sha", head, "--check"],
+        cwd=root, env={**os.environ, "PYTHONPATH": str(ROOT / "tools/buildkit/src")},
+        capture_output=True, text=True,
+    )
 
 
 @pytest.fixture
@@ -304,6 +314,115 @@ def test_prepare_scopes_output_preserves_registry_and_history(repo, monkeypatch)
     assert command(repo, "git", "ls-remote", "origin", gh.pr["head"]["ref"]) == before_retry
 
 
+@pytest.mark.native_compiler
+def test_native_exact_independent_tree_and_tamper_rejection(repo, monkeypatch):
+    add_runtime(repo, "alpha")
+    pending = add_runtime(repo, "beta")
+    (pending / "cmd/nstack/main.go").write_text("This pending plugin must not compile.\n")
+    write(repo, "src/plugins/alpha/runtime/Makefile", "all:\n\tfalse\n")
+    commit(repo, "build: add disposable protected runtime")
+    base, request_head = request(repo)
+    release = preparing.release_request(repo, base, request_head)
+    monkeypatch.setenv("GOFLAGS", "-this-ambient-flag-must-not-be-used")
+    monkeypatch.setenv("GOTOOLCHAIN", "go0.0.0")
+    monkeypatch.setenv("GOEXPERIMENT", "not-a-go-experiment")
+    with preparing.worktree(repo, base) as independent:
+        preparing.render_release(independent, base, release)
+        command(independent, "git", "add", "--all")
+        expected = command(independent, "git", "write-tree")
+    candidate = command(repo, "git", "commit-tree", expected, "-p", request_head,
+                        "-m", "chore(alpha): independently prepared fixture")
+    gh = connect(monkeypatch, repo, base, candidate)
+    command(repo, "git", "push", "-q", "origin", f"{candidate}:refs/heads/{release.branch}")
+    assert preparing.prepare_release(base, candidate, root=repo, pr_number=7) == release
+    assert preparing.prepare_release(base, candidate, True, root=repo) == release
+    checked = check_ci_release(repo, base, candidate)
+    assert checked.returncode == 0, checked.stderr
+    assert checked.stdout == "Validated alpha/v1.2.4\n"
+    assert command(repo, "git", "rev-parse", f"{candidate}^{{tree}}") == expected
+    for client in preparing.CLIENTS:
+        paths = command(repo, "git", "ls-tree", "-r", candidate, "--",
+                        f"dist/{client}/plugins/alpha/bin").splitlines()
+        assert len(paths) == 5
+        assert all(line.startswith("100755 blob ") for line in paths)
+    assert command(repo, "git", "ls-tree", "-r", candidate, "--", "dist/claude/plugins/beta") == command(
+        repo, "git", "ls-tree", "-r", base, "--", "dist/claude/plugins/beta")
+    for registry in preparing.REGISTRIES:
+        entries = json.loads(opening.blob(repo, candidate, registry))["plugins"]
+        assert [entry["name"] for entry in entries] == ["alpha", "beta"]
+        if registry == ".claude-plugin/marketplace.json":
+            assert [entry["version"] for entry in entries] == ["1.2.4", "0.4.8"]
+    command(repo, "git", "checkout", "--detach", "-q", candidate)
+    binary = repo / "dist/claude/plugins/alpha/bin/nstack-linux-amd64"
+    original = binary.read_bytes()
+    for tamper in ("byte", "mode"):
+        binary.write_bytes(original if tamper == "mode" else original[:-1] + bytes([original[-1] ^ 1]))
+        binary.chmod(0o644 if tamper == "mode" else 0o755)
+        invalid = commit(repo, f"test: {tamper} mismatch")
+        with pytest.raises(opening.ReleaseError, match="neither"):
+            preparing.prepare_release(base, invalid, True, root=repo)
+        command(repo, "git", "checkout", "--detach", "-q", candidate)
+    assert command(repo, "git", "ls-remote", "origin", gh.pr["head"]["ref"]).split()[0] == candidate
+
+
+def test_unrelated_release_never_needs_go(repo, monkeypatch, tmp_path):
+    pending = add_runtime(repo, "beta")
+    (pending / "go.mod").write_text("not even a valid pending module\n")
+    for client in preparing.CLIENTS:
+        path = repo / f"dist/{client}/plugins/beta/bin/nstack-linux-amd64"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"previously promoted bytes\x00\n")
+        path.chmod(0o755)
+    commit(repo, "build(beta): pending runtime with old promoted executable")
+    tools = tmp_path / "release tools without Go"
+    tools.mkdir()
+    for tool in ("git", "git-cliff"):
+        path = tools / tool
+        path.write_text(f'#!/bin/sh\nexec "{shutil.which(tool)}" "$@"\n')
+        path.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tools))
+    assert shutil.which("go") is None
+    base, head, _ = prepared(monkeypatch, repo)
+    for client in preparing.CLIENTS:
+        path = f"dist/{client}/plugins/beta"
+        assert command(repo, "git", "ls-tree", "-r", base, "--", path) == command(
+            repo, "git", "ls-tree", "-r", head, "--", path)
+    assert preparing.prepare_release(base, head, True, root=repo).tag == "alpha/v1.2.4"
+    checked = check_ci_release(repo, base, head)
+    assert checked.returncode == 0, checked.stderr
+    assert checked.stdout == "Validated alpha/v1.2.4\n"
+    from buildkit.validate import validate_sources
+    assert validate_sources(repo) == []
+    output = tmp_path / "non-native CI render"
+    build(repo, out_root=output, native=set())
+    assert (output / "dist/copilot/plugins/alpha/skills/one/SKILL.md").read_text().endswith(
+        "\nOriginal content.\n")
+    assert not list(output.glob("dist/*/plugins/*/bin"))
+
+
+def test_native_provisioning_reads_only_protected_selected_module(repo):
+    add_runtime(repo, "alpha")
+    commit(repo, "build(alpha): protected native fixture")
+    base, head = request(repo)
+    args = [sys.executable, str(repo / "tools/prepare_release.py"),
+            "--base-sha", base, "--head-sha", head, "--native-go-version"]
+    environment = {**os.environ, "PYTHONPATH": str(ROOT / "tools/buildkit/src")}
+    valid = subprocess.run(args, cwd=repo, env=environment, capture_output=True, text=True)
+    assert valid.returncode == 0, valid.stderr
+    assert valid.stdout == (ROOT / "tests/fixtures/native/runtime/go.mod").read_text().split("go ")[1].strip() + "\n"
+    write(repo, "src/plugins/alpha/runtime/go.mod", "module candidate\n\ngo 9.9.9\n")
+    invalid_head = commit(repo, "test: candidate compiler substitution")
+    invalid = subprocess.run([*args[:], "--head-ref", "release/alpha-v1.2.4"],
+                             cwd=repo, env=environment, capture_output=True, text=True)
+    assert invalid.returncode == 0
+    assert invalid.stdout == valid.stdout
+    rejected = subprocess.run([sys.executable, str(repo / "tools/prepare_release.py"),
+                               "--base-sha", base, "--head-sha", invalid_head, "--native-go-version"],
+                              cwd=repo, env=environment, capture_output=True, text=True)
+    assert rejected.returncode == 1
+    assert "unrelated edits or executable candidate code" in rejected.stderr
+
+
 def test_prepare_handles_selected_deletions_and_client_omission(repo, monkeypatch):
     write(repo, "src/plugins/alpha/skills/one/SKILL.md.j2",
           "---\nname: one\ndescription: Claude only.\ntargets: [claude]\n---\n\nNow Claude only.\n")
@@ -352,6 +471,9 @@ def test_registry_adds_newly_supported_client_without_reordering_others(raw):
     ("src/plugins/beta/plugin.yaml", "name: beta\nversion: 0.4.9\n"),
     ("tools/evil.py", "raise RuntimeError('must never execute')\n"),
     ("tools/buildkit/src/buildkit/build.py", "raise RuntimeError('must never execute')\n"),
+    ("src/plugins/alpha/runtime/cmd/nstack/main.go", "candidate code must never compile\n"),
+    ("src/plugins/alpha/runtime/Makefile", "all:\n\tfalse\n"),
+    (".github/workflows/release.yml", "candidate workflow must never execute\n"),
     ("dist/claude/plugins/alpha/evil.py", "raise RuntimeError('must never execute')\n"),
     ("README.md", "unrelated README rewrite\n"),
     ("src/plugins/alpha/plugin.yaml", "name: alpha\nversion: 1.2.9\n"),
@@ -371,6 +493,56 @@ def test_unprepared_request_fails_exact_check(repo):
     base, head = request(repo)
     with pytest.raises(opening.ReleaseError, match="not prepared yet"):
         preparing.prepare_release(base, head, True, root=repo)
+
+
+def test_unprepared_release_fails_cli_check(repo):
+    base, head = request(repo)
+    checked = check_ci_release(repo, base, head)
+    assert checked.returncode == 1
+    assert "Release is not prepared yet" in checked.stderr
+
+
+def test_shared_preview_renders_pending_runtime_without_go(tmp_path):
+    shutil.copytree(ROOT / "src", tmp_path / "src")
+    write(tmp_path, "tests/paths.py", (ROOT / "tests/paths.py").read_text())
+    write(tmp_path, "src/plugins/nstack/runtime/go.mod", "module pending\n\ngo 1.27.1\n")
+    write(tmp_path, "src/plugins/nstack/runtime/cmd/nstack/main.go", "must not compile\n")
+    code = (
+        "import runpy; p = runpy.run_path('tests/paths.py'); "
+        "print((p['CLAUDE_PLUGINS_DIR'] / 'nstack/.claude-plugin/plugin.json').read_text())"
+    )
+    environment = {
+        **os.environ, "PATH": str(tmp_path / "no tools"),
+        "PYTHONPATH": str(ROOT / "tools/buildkit/src"),
+    }
+    result = subprocess.run([sys.executable, "-c", code], cwd=tmp_path,
+                            env=environment, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["name"] == "nstack"
+
+
+def test_nstack_release_without_runtime_passes_exact_check(repo):
+    shutil.copytree(repo / "src/plugins/alpha", repo / "src/plugins/nstack")
+    write(repo, "src/plugins/nstack/plugin.yaml", "name: nstack\nversion: 1.2.3\n")
+    readme = repo / "README.md"
+    readme.write_text(readme.read_text() + "| **nstack** | 1.2.3 | N |\n")
+    build(repo)
+    anchor = commit(repo, "build: add non-native nstack release fixture")
+    baseline = repo / ".release/baselines.toml"
+    baseline.write_text(baseline.read_text() + f'nstack = "{anchor}"\n')
+    base = commit(repo, "build: anchor non-native nstack release fixture")
+    command(repo, "git", "checkout", "-qb", "release/nstack-v1.2.4")
+    write(repo, "src/plugins/nstack/plugin.yaml", "name: nstack\nversion: 1.2.4\n")
+    head = commit(repo, "chore(nstack): release v1.2.4")
+    release = preparing.release_request(repo, base, head)
+    with preparing.worktree(repo, base) as independent:
+        preparing.render_release(independent, base, release)
+        command(independent, "git", "add", "--all")
+        tree = command(independent, "git", "write-tree")
+    candidate = command(repo, "git", "commit-tree", tree, "-p", head, "-m", "Exact nstack fixture")
+    checked = check_ci_release(repo, base, candidate)
+    assert checked.returncode == 0, checked.stderr
+    assert checked.stdout == "Validated nstack/v1.2.4\n"
 
 
 @pytest.mark.parametrize("readme", [None, "# Missing plugin table\n"])

@@ -1,0 +1,14 @@
+name: Authoring tools
+on: workflow_call
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-tests
+      - run: pytest tests/plugins/authoring-tools/ -m 'not behavioral'

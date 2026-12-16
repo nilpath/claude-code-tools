@@ -18,7 +18,7 @@
       {
         "source": "scripts/orch/orch.test.ts",
         "sha256": "5e80b416bdcd68e4067690ce857345852fd2e0db3dcf3e25607999cd55b963d2",
-        "disposition": "test-port to tests/test_nstack_orch.py"
+        "disposition": "test-port to tests/plugins/nstack/test_nstack_orch.py"
       }
     ]
   },

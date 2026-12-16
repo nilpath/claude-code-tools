@@ -5,9 +5,10 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from paths import ROOT
 
 SOURCE = (
-    Path(__file__).resolve().parents[1]
+    ROOT
     / "src/plugins/nstack/skills/nstack-flow/scripts/fetch_nstack_trunk.py"
 )
 FAKE_GH = """#!/bin/sh

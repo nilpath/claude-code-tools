@@ -16,11 +16,10 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+from paths import ROOT
 
-
-ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "src/plugins/nstack/skills/nstack-flow/scripts/orch/orch.py"
-FIXTURES = ROOT / "tests/fixtures/nstack-python/orch"
+FIXTURES = Path(__file__).parent / "fixtures/python/orch"
 TIMESTAMP = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z"
 FILENAME = (r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z"
             r"-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tsv")

@@ -17,6 +17,7 @@ from .manifests import (
 )
 from .render import make_environment, render_file
 from .ownership import OWNED_PATHS, snapshot
+from .native import compile_native, install_native
 
 ALL_TARGETS = ("claude", "copilot", "codex")
 
@@ -187,7 +188,8 @@ def _build_agent(
 
 
 def build(
-    repo_root: Path, targets: tuple[str, ...] = ALL_TARGETS, out_root: Path | None = None
+    repo_root: Path, targets: tuple[str, ...] = ALL_TARGETS, out_root: Path | None = None,
+    *, native: set[str] | None = None,
 ) -> BuildResult:
     cfg = load_config(repo_root)
     out_root = out_root or repo_root
@@ -204,6 +206,13 @@ def build(
 
     included: dict[str, list] = {target: [] for target in targets}
     for plugin in cfg.plugins:
+        runtime = plugin.src_dir / "runtime"
+        artifacts = None
+        if (native is None or plugin.name in native) and (runtime / "go.mod").is_file():
+            artifacts = compile_native(runtime, {
+                client: harness.raw["prose"]["schedule_hourly"]
+                for client, harness in cfg.harnesses.items()
+            })
         for target in targets:
             harness = cfg.harnesses[target]
             plugin_dir = _plugin_dist_dir(out_root, harness, plugin)
@@ -221,6 +230,8 @@ def build(
                 continue  # no components for this harness: no tree, no registry entry
             included[target].append(plugin)
             _build_hooks(env, plugin, harness, cfg, out_root, result)
+            if artifacts is not None:
+                result.written += install_native(artifacts, plugin_dir)
 
             readme = plugin.src_dir / "README.md"
             if readme.exists():

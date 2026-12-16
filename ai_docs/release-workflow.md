@@ -43,8 +43,18 @@ The low-level `nilpath-build check` compares all committed output with a full
 fresh build. It is not the ordinary PR gate or a per-plugin release check.
 Likewise, `make build` is a full render, not the release command.
 
-CI validates the PR title, checks generated paths in a separate step, and runs
-static tests. The guard covers `dist/`, `.claude-plugin/marketplace.json`,
+CI validates the PR title, checks generated paths, and runs common static tests
+on every PR. `tools/ci_suites.py` selects additional suites from the changed
+paths, including both sides of renames. Each plugin has a callable workflow
+under `.github/workflows/` and tests under `tests/plugins/<plugin>/`. Buildkit
+has its own workflow. Changes to git-tools or documentation sources also run
+engineering-workflow, which uses both. Shared renderer, harness, test setup,
+or unknown paths select all suites; a manual run selects all suites too.
+The required `test-static` job fails if a selected suite fails, is cancelled,
+or does not run. Do not register the individual, intentionally skippable
+workflows as required checks.
+
+The generated-file guard covers `dist/`, `.claude-plugin/marketplace.json`,
 `.agents/plugins/marketplace.json`, and `.github/plugin/marketplace.json`.
 It rejects additions, deletions, renames, content changes, and mode changes.
 
@@ -99,8 +109,10 @@ release PR. Merge those changes separately before opening the release PR.
 The release check accepts only one version bump and its exact derived files.
 A branch name alone never permits generated-file changes.
 
-Preparation renders all sources into a temporary directory, then copies only
+Preparation renders all plugin metadata into a temporary directory, then copies only
 the selected plugin's client directories and registry entries into the PR.
+It compiles native code only for that selected plugin. An unrelated plugin's
+pending runtime does not require Go or affect promoted files.
 Other plugins' installed bytes and versions remain unchanged even if their
 sources have pending changes. Marketplace metadata is preserved.
 The changelog's heading and introduction stay at the top, followed by the new
@@ -159,3 +171,38 @@ Direct script tests use disposable Git repositories, git-cliff, and fake GitHub
 responses. These checks do not establish hosted workflow behavior. A live
 preparation, CI-approval, and tagging exercise requires a separately authorized
 release.
+
+## Verify native packaging
+
+Install the exact Go version in [`tests/fixtures/native/runtime/go.mod`](../tests/fixtures/native/runtime/go.mod).
+From the repository root, build and test the fixture in a temporary directory.
+The tests leave committed `dist/` and your installed plugins untouched.
+
+```sh
+proof=$(mktemp -d)
+export PATH="${VENV:-$HOME/.virtualenvs/nilpath-marketplace}/bin:$PATH"
+export PYTHONPATH="$PWD/tools/buildkit/src"
+pytest -q --basetemp="$proof/build" \
+	tools/buildkit/tests/test_buildkit.py tests/test_simple_release.py \
+	-k 'native or unrelated_release_never_needs_go'
+```
+
+The tests compare file bytes and executable modes across cold builds. They run
+each client's `bin/nstack` without Python or Go on `PATH`. Release verification
+rejects a changed byte or mode. An unrelated plugin release needs no Go compiler.
+To find the fixture launchers after the tests pass, run:
+
+```sh
+find "$proof/build" -path '*/first install/dist/*/plugins/nstack/bin/nstack'
+```
+
+If `src/plugins/nstack/runtime/go.mod` exists, use its Go version to run
+`pytest -q tests/plugins/nstack/test_nstack_native.py`. This checks the product
+binary, not the fixture.
+
+Before replacing a Python command, compare bytes and Git modes from cold builds
+on two independent runners. Install and run the binary in each supported client
+on each proposed platform. [`NATIVE_TARGETS`](../tools/buildkit/src/buildkit/native.py)
+lists build targets, not verified platforms. Stop if signing changes the bytes.
+Record permissions, quarantine behavior, runtime performance, repository growth,
+and runner costs for review. Include screenshots and a video.

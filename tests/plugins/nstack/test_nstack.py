@@ -568,11 +568,12 @@ def test_generated_checker_and_store_work_without_other_runtimes(harness, tmp_pa
         )
 
     plan = tmp_path / "plan.md"
-    data = (ROOT / "tests/fixtures/nstack-python/checker/valid.input").read_bytes()
+    fixtures = Path(__file__).parent / "fixtures/python/checker"
+    data = (fixtures / "valid.input").read_bytes()
     if harness != "claude":
         data = data.replace(b"/loop 1h", b"native recurring automation every 1h")
     plan.write_bytes(data)
-    expected = json.loads((ROOT / "tests/fixtures/nstack-python/checker/valid.expected.json").read_text())
+    expected = json.loads((fixtures / "valid.expected.json").read_text())
     checked = run("check_plan.py", str(plan))
     assert checked.returncode == expected["exit"] == 0
     assert checked.stdout == expected["stdout"].replace("<PLAN>", str(plan))
