@@ -1,3 +1,4 @@
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -109,3 +110,355 @@ def test_generated_output_still_requires_exact_release_verification(tmp_path):
         result = subprocess.run(["sh", "-ec", guard["run"]], cwd=tmp_path, capture_output=True,
                                 env={**os.environ, "BASE_SHA": base, "EXACT_RELEASE": outcome})
         assert (result.returncode == 0) == (outcome == "success"), result.stderr
+
+
+@pytest.fixture
+def release_pr():
+    return {
+        "state": "open",
+        "base": {"ref": "main", "sha": "a" * 40, "repo": {"full_name": "owner/repo"}},
+        "head": {"ref": "feature", "sha": "b" * 40, "repo": {"full_name": "owner/repo"}},
+        "changed_files": 1,
+    }
+
+
+@pytest.fixture
+def run_readiness_reporter():
+    job = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["jobs"]["report"]
+    run = job["steps"][0]["run"]
+    assert run.startswith("python3 - <<'PY'\n")
+    assert run.endswith("\nPY\n")
+    script = run.removeprefix("python3 - <<'PY'\n").removesuffix("PY\n")
+    harness = """
+import io
+import json
+import os
+import sys
+from urllib.error import HTTPError, URLError
+import urllib.request
+
+responses = json.loads(os.environ["RESPONSES"])
+calls = []
+
+def urlopen(request, timeout):
+    calls.append({
+        "url": request.full_url,
+        "method": request.get_method(),
+        "payload": None if request.data is None else json.loads(request.data),
+        "authorization": request.get_header("Authorization"),
+        "timeout": timeout,
+    })
+    response = responses.pop(0)
+    if response == "denied":
+        raise HTTPError(request.full_url, 403, "denied", {}, None)
+    if response == "unavailable":
+        raise URLError("unavailable")
+    if response == "invalid-json":
+        return io.BytesIO(b"not json")
+    return io.BytesIO(json.dumps(response).encode())
+
+urllib.request.urlopen = urlopen
+error = None
+try:
+    exec(compile(sys.stdin.read(), "release-reporter", "exec"), {})
+except SystemExit as exc:
+    if exc.code:
+        error = str(exc)
+except Exception as exc:
+    error = type(exc).__name__ + ": " + str(exc)
+print(json.dumps({"calls": calls, "error": error, "remaining": len(responses)}))
+"""
+
+    def run_reporter(responses):
+        result = subprocess.run(
+            [sys.executable, "-c", harness], input=script, text=True, capture_output=True,
+            env={
+                **os.environ,
+                "RESPONSES": json.dumps(responses),
+                "GH_TOKEN": "fixture-token",
+                "GH_REPOSITORY": "owner/repo",
+                "GH_API_URL": "https://api.example.test",
+                "PR_NUMBER": "17",
+                "EVENT_HEAD_SHA": "b" * 40,
+            },
+        )
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout.splitlines()[-1])
+
+    return run_reporter
+
+
+@pytest.mark.parametrize("head_repo", ["owner/repo", "contributor/fork"])
+def test_readiness_posts_success_only_to_the_live_ordinary_head(
+    release_pr, run_readiness_reporter, head_repo,
+):
+    release_pr["head"]["repo"]["full_name"] = head_repo
+    result = run_readiness_reporter([
+        release_pr, [{"filename": "src/plugins/nstack/plugin.yaml", "status": "modified"}],
+        release_pr, {},
+    ])
+    assert result == {
+        "error": None,
+        "remaining": 0,
+        "calls": [
+            {"url": "https://api.example.test/repos/owner/repo/pulls/17", "method": "GET",
+             "payload": None, "authorization": "Bearer fixture-token", "timeout": 30},
+            {"url": "https://api.example.test/repos/owner/repo/pulls/17/files?per_page=100&page=1",
+             "method": "GET", "payload": None, "authorization": "Bearer fixture-token", "timeout": 30},
+            {"url": "https://api.example.test/repos/owner/repo/pulls/17", "method": "GET",
+             "payload": None, "authorization": "Bearer fixture-token", "timeout": 30},
+            {"url": f"https://api.example.test/repos/owner/repo/statuses/{'b' * 40}",
+             "method": "POST", "payload": {
+                 "state": "success", "context": "release-ready",
+                 "description": "Ordinary PR head has no release-owned changes",
+             }, "authorization": "Bearer fixture-token", "timeout": 30},
+        ],
+    }
+
+
+@pytest.mark.parametrize("path", [
+    "dist/copilot/plugins/nstack/bin/nstack",
+    ".claude-plugin/marketplace.json",
+    ".agents/plugins/marketplace.json",
+    ".github/plugin/marketplace.json",
+])
+@pytest.mark.parametrize("status", ["added", "removed", "modified", "changed"])
+def test_readiness_excludes_all_generated_changes(
+    release_pr, run_readiness_reporter, path, status,
+):
+    result = run_readiness_reporter([release_pr, [{"filename": path, "status": status}]])
+    assert result["error"] is None
+    assert [call["method"] for call in result["calls"]] == ["GET", "GET"]
+    assert result["remaining"] == 0
+
+
+@pytest.mark.parametrize("path", [
+    "dist/old", ".claude-plugin/marketplace.json",
+    ".agents/plugins/marketplace.json", ".github/plugin/marketplace.json",
+])
+@pytest.mark.parametrize("out_of_generated", [True, False])
+def test_readiness_checks_both_rename_paths(
+    release_pr, run_readiness_reporter, path, out_of_generated,
+):
+    old, new = (path, "src/moved") if out_of_generated else ("src/old", path)
+    result = run_readiness_reporter([
+        release_pr, [{"filename": new, "previous_filename": old, "status": "renamed"}],
+    ])
+    assert result["error"] is None
+    assert [call["method"] for call in result["calls"]] == ["GET", "GET"]
+
+
+@pytest.mark.parametrize("last_path,expected_methods", [
+    ("src/last", ["GET", "GET", "GET", "GET", "POST"]),
+    ("dist/later-page", ["GET", "GET", "GET"]),
+])
+def test_readiness_reads_later_file_pages(
+    release_pr, run_readiness_reporter, last_path, expected_methods,
+):
+    release_pr["changed_files"] = 101
+    first = [{"filename": f"src/file-{i}", "status": "modified"} for i in range(100)]
+    result = run_readiness_reporter([
+        release_pr, first, [{"filename": last_path, "status": "modified"}], release_pr, {},
+    ])
+    assert result["error"] is None
+    assert [call["method"] for call in result["calls"]] == expected_methods
+    assert result["calls"][2]["url"].endswith("/files?per_page=100&page=2")
+
+
+def test_readiness_reads_the_terminal_page_after_a_full_page(release_pr, run_readiness_reporter):
+    release_pr["changed_files"] = 100
+    files = [{"filename": f"src/file-{i}", "status": "modified"} for i in range(100)]
+    result = run_readiness_reporter([release_pr, files, [], release_pr, {}])
+    assert result["error"] is None
+    assert result["remaining"] == 0
+    assert [call["method"] for call in result["calls"]] == ["GET", "GET", "GET", "GET", "POST"]
+    assert result["calls"][2]["url"].endswith("/files?per_page=100&page=2")
+
+
+def test_readiness_fails_when_a_later_page_is_denied(release_pr, run_readiness_reporter):
+    release_pr["changed_files"] = 101
+    files = [{"filename": f"src/file-{i}", "status": "modified"} for i in range(100)]
+    result = run_readiness_reporter([release_pr, files, "denied"])
+    assert result["error"] == "HTTPError: HTTP Error 403: denied"
+    assert [call["method"] for call in result["calls"]] == ["GET", "GET", "GET"]
+    assert result["calls"][2]["url"].endswith("/files?per_page=100&page=2")
+
+
+def test_readiness_accepts_source_renames_and_unprotected_path_prefixes(
+    release_pr, run_readiness_reporter,
+):
+    files = [
+        {"filename": "src/new", "previous_filename": "src/old", "status": "renamed"},
+        {"filename": "distribution/file", "status": "added"},
+        {"filename": "src/dist/file", "status": "modified"},
+        {"filename": ".agents/plugins/marketplace.json.backup", "status": "modified"},
+    ]
+    release_pr["changed_files"] = len(files)
+    result = run_readiness_reporter([release_pr, files, release_pr, {}])
+    assert result["error"] is None
+    assert result["calls"][-1]["payload"] == {
+        "state": "success", "context": "release-ready",
+        "description": "Ordinary PR head has no release-owned changes",
+    }
+
+
+@pytest.mark.parametrize("field,value", [
+    (("head", "ref"), "release/nstack-v1.2.3"),
+    (("head", "sha"), "c" * 40),
+    (("base", "ref"), "other"),
+    (("base", "repo", "full_name"), "other/repo"),
+    (("state",), "closed"),
+])
+def test_readiness_skips_noncurrent_or_nonordinary_snapshots(
+    release_pr, run_readiness_reporter, field, value,
+):
+    target = release_pr
+    for key in field[:-1]:
+        target = target[key]
+    target[field[-1]] = value
+    result = run_readiness_reporter([release_pr])
+    assert result["error"] is None
+    assert [call["method"] for call in result["calls"]] == ["GET"]
+
+
+def test_readiness_excludes_fork_release_branches(release_pr, run_readiness_reporter):
+    release_pr["head"]["repo"]["full_name"] = "contributor/fork"
+    release_pr["head"]["ref"] = "release/nstack-v1.2.3"
+    result = run_readiness_reporter([release_pr])
+    assert result["error"] is None
+    assert [call["method"] for call in result["calls"]] == ["GET"]
+
+
+@pytest.mark.parametrize("field,value", [
+    (("head", "ref"), "release/new"),
+    (("head", "sha"), "c" * 40),
+    (("head", "repo", "full_name"), "another/fork"),
+    (("base", "ref"), "other"),
+    (("base", "sha"), "d" * 40),
+    (("changed_files",), 2),
+    (("state",), "closed"),
+])
+def test_readiness_rejects_a_snapshot_changed_during_classification(
+    release_pr, run_readiness_reporter, field, value,
+):
+    current = deepcopy(release_pr)
+    target = current
+    for key in field[:-1]:
+        target = target[key]
+    target[field[-1]] = value
+    result = run_readiness_reporter([
+        release_pr, [{"filename": "src/file", "status": "modified"}], current,
+    ])
+    assert result["error"] == "ValueError: PR snapshot changed during classification"
+    assert [call["method"] for call in result["calls"]] == ["GET", "GET", "GET"]
+
+
+@pytest.mark.parametrize("field", [
+    ("base", "sha"), ("base", "ref"), ("base", "repo", "full_name"),
+    ("head", "sha"), ("head", "ref"), ("head", "repo"), ("changed_files",),
+])
+def test_readiness_fails_on_missing_pr_metadata(
+    release_pr, run_readiness_reporter, field,
+):
+    target = release_pr
+    for key in field[:-1]:
+        target = target[key]
+    del target[field[-1]]
+    result = run_readiness_reporter([release_pr])
+    assert result["error"].startswith(("KeyError:", "TypeError:"))
+    assert [call["method"] for call in result["calls"]] == ["GET"]
+
+
+@pytest.mark.parametrize("count", [None, "1", True, -1, 0, 3001])
+def test_readiness_fails_on_unusable_file_counts(release_pr, run_readiness_reporter, count):
+    release_pr["changed_files"] = count
+    result = run_readiness_reporter([release_pr])
+    assert result["error"] == "ValueError: Incomplete or unsupported changed-file count"
+    assert [call["method"] for call in result["calls"]] == ["GET"]
+
+
+@pytest.mark.parametrize("side", ["base", "head"])
+@pytest.mark.parametrize("sha", ["", None, "not-a-commit", "a" * 39, "a" * 41])
+def test_readiness_fails_on_invalid_commit_metadata(
+    release_pr, run_readiness_reporter, side, sha,
+):
+    release_pr[side]["sha"] = sha
+    result = run_readiness_reporter([release_pr])
+    expected = "Incomplete PR snapshot" if sha in ("", None) else "Invalid PR commit metadata"
+    assert result["error"] == f"ValueError: {expected}"
+    assert [call["method"] for call in result["calls"]] == ["GET"]
+
+
+@pytest.mark.parametrize("files,error", [
+    ([], "ValueError: Incomplete PR file list"),
+    ([{"filename": "src/one", "status": "modified"},
+      {"filename": "src/two", "status": "modified"}], "ValueError: PR file count changed"),
+    ({}, "ValueError: Invalid PR file page"),
+    ([{"filename": "src/file"}], "KeyError: 'status'"),
+    ([{"status": "modified"}], "KeyError: 'filename'"),
+    ([{"filename": "", "status": "modified"}], "ValueError: Incomplete PR file metadata"),
+    ([{"filename": "src/file", "status": "unknown"}], "ValueError: Unknown PR file status"),
+    ([{"filename": "src/moved", "status": "renamed"}], "KeyError: 'previous_filename'"),
+    ([{"filename": "src/moved", "status": "renamed", "previous_filename": None}],
+     "ValueError: Incomplete PR file metadata"),
+])
+def test_readiness_fails_on_incomplete_file_metadata(
+    release_pr, run_readiness_reporter, files, error,
+):
+    result = run_readiness_reporter([release_pr, files])
+    assert result["error"] == error
+    assert [call["method"] for call in result["calls"]] == ["GET", "GET"]
+
+
+def test_readiness_rejects_duplicate_files(release_pr, run_readiness_reporter):
+    release_pr["changed_files"] = 2
+    result = run_readiness_reporter([
+        release_pr, [{"filename": "src/file", "status": "modified"}] * 2,
+    ])
+    assert result["error"] == "ValueError: Duplicate PR file metadata"
+    assert [call["method"] for call in result["calls"]] == ["GET", "GET"]
+
+
+@pytest.mark.parametrize("response", ["denied", "unavailable", "invalid-json"])
+@pytest.mark.parametrize("stage", ["snapshot", "files", "recheck", "status"])
+def test_readiness_surfaces_api_errors(release_pr, run_readiness_reporter, response, stage):
+    preceding = [
+        release_pr, [{"filename": "src/file", "status": "modified"}], release_pr,
+    ]
+    index = ["snapshot", "files", "recheck", "status"].index(stage)
+    result = run_readiness_reporter([*preceding[:index], response])
+    error_type = {
+        "denied": "HTTPError:", "unavailable": "URLError:", "invalid-json": "JSONDecodeError:",
+    }[response]
+    assert result["error"].startswith(error_type)
+    assert [call["method"] for call in result["calls"]] == ["GET"] * min(index + 1, 3) + (
+        ["POST"] if index == 3 else []
+    )
+    assert result["remaining"] == 0
+
+
+def test_readiness_events_permissions_and_release_isolation():
+    workflow = yaml.safe_load((WORKFLOWS / "release.yml").read_text())
+    events = workflow[True]["pull_request_target"]
+    assert events == {
+        "branches": ["main"],
+        "types": ["opened", "synchronize", "reopened", "edited", "closed"],
+    }
+    report = workflow["jobs"]["report"]
+    assert report["if"] == "github.event.action != 'closed'"
+    assert report["permissions"] == {"pull-requests": "read", "statuses": "write"}
+    assert len(report["steps"]) == 1
+    assert set(report["steps"][0]) == {"name", "env", "run"}
+    assert report["steps"][0]["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "GH_REPOSITORY": "${{ github.repository }}",
+        "PR_NUMBER": "${{ github.event.pull_request.number }}",
+        "EVENT_HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+        "GH_API_URL": "${{ github.api_url }}",
+    }
+    assert workflow["concurrency"] == {
+        "group": "release-${{ github.event.action == 'edited' && 'report' || 'pr' }}-${{ github.event.pull_request.number }}",
+        "cancel-in-progress": False,
+    }
+    assert "github.event.action != 'edited' &&" in workflow["jobs"]["prepare"]["if"]
+    assert workflow["jobs"]["tag"]["if"].startswith("github.event.action == 'closed' &&")
