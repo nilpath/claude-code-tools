@@ -297,7 +297,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Reconcile approval, CI, squash and matching publication
+      - name: Verify approval and CI, publish and verify nstack runtimes before readiness and squash
         env:
           RELEASE_APP_TOKEN: ${{ steps.app.outputs.token }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
@@ -305,5 +305,6 @@ jobs:
         run: |
           test -z "$RELEASE_APP_TOKEN" || test "$RELEASE_APP_BOT" = "$APP_SLUG[bot]"
           export PATH="$RUNNER_TEMP/nilpath-release/bin:$PATH"
+          export PYTHONUNBUFFERED=1
           "$RUNNER_TEMP/nilpath-release/bin/python" tools/reconcile_release.py \
             --pr "$PR_NUMBER" --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA"

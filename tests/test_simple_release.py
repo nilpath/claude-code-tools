@@ -1,10 +1,12 @@
 import json
 from copy import deepcopy
+from hashlib import sha256
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+from urllib.parse import quote, unquote
 
 import pytest
 
@@ -15,6 +17,7 @@ import prepare_release as preparing
 import tag_release as tagging
 import reconcile_release as reconciling
 from buildkit.build import build
+from buildkit.native import NATIVE_TARGETS, runtime_pins
 from native_fixture import add_runtime
 
 IDENTITIES = {}
@@ -154,7 +157,8 @@ class GitHub:
             IDENTITIES[root] = self.pr["base"]["sha"], self.pr["head"]["sha"]
             return self.pr
         if path.startswith("activity?"):
-            assert path.startswith("activity?ref=refs%2Fheads%2Frelease%2Falpha-v1.2.4&direction=desc&per_page=100&page=")
+            branch = quote(self.pr["head"]["ref"], safe="")
+            assert path.startswith(f"activity?ref=refs%2Fheads%2F{branch}&direction=desc&per_page=100&page=")
             activities = self.activities if self.activities is not None else [self.creation()]
             offset = (int(path.rpartition("=")[2]) - 1) * 100
             return activities[offset:offset + 100]
@@ -213,12 +217,12 @@ class GitHub:
         if path == "git/ref/heads/main":
             return {"object": {"sha": self.main}}
         if path.startswith("git/ref/tags/"):
-            return self.tags.get("alpha/v1.2.4")
+            return self.tags.get(unquote(path.removeprefix("git/ref/tags/")))
         if path == "git/refs":
             self.tags[fields["ref"].removeprefix("refs/tags/")] = {
                 "object": {"type": "commit", "sha": fields["sha"]},
             }
-            return self.tags["alpha/v1.2.4"]
+            return self.tags[fields["ref"].removeprefix("refs/tags/")]
         if path.startswith("releases/tags/"):
             release = self.releases.get("alpha/v1.2.4")
             return release if release is not None and not release["draft"] else None
@@ -229,14 +233,15 @@ class GitHub:
             if self.fail_release:
                 raise opening.ReleaseError("Draft creation failed")
             self.releases[fields["tag_name"]] = {
-                **fields, "id": 90, "assets": [], "html_url": "https://example.test/draft",
+                **fields, "id": 90 + len(self.releases), "assets": [], "html_url": "https://example.test/draft",
             }
             return self.releases[fields["tag_name"]]
-        if path == "releases/90":
+        if path.startswith("releases/"):
             if fields and self.fail_publish:
                 raise opening.ReleaseError("Publication failed")
-            self.releases["alpha/v1.2.4"].update(fields)
-            return self.releases["alpha/v1.2.4"]
+            found = next(item for item in self.releases.values() if path == f"releases/{item.get('id')}")
+            found.update(fields)
+            return found
         raise AssertionError((path, fields))
 
     def ci_run(self):
@@ -797,12 +802,173 @@ def test_release_anchor_history(repo, monkeypatch, history):
     base, head = request(repo)
     connect(monkeypatch, repo, base, head)
     if history == "previous-tag":
-        rendered = preparing.expected_tree(repo, base, preparing.release_request(repo, base, head))
+        rendered, _ = preparing.expected_tree(repo, base, preparing.release_request(repo, base, head))
         assert opening.blob(repo, rendered, "CHANGELOG.md").startswith(b"# Historical notes\n\n## alpha/v1.2.4\n")
     else:
         with pytest.raises(opening.ReleaseError):
             preparing.prepare_release(base, head, True, root=repo)
         assert command(repo, "git", "ls-remote", "origin", "release/alpha-v1.2.4").split()[0] == head
+
+
+@pytest.fixture
+def runtime_release(repo, monkeypatch):
+    shutil.copytree(repo / "src/plugins/alpha", repo / "src/plugins/nstack")
+    write(repo, "src/plugins/nstack/plugin.yaml", "name: nstack\nversion: 1.2.3\n")
+    readme = repo / "README.md"
+    readme.write_text(readme.read_text() + "| **nstack** | 1.2.3 | N |\n")
+    add_runtime(repo, "nstack")
+    artifacts = {target: target.encode() for target in NATIVE_TARGETS}
+    monkeypatch.setattr("buildkit.build.compile_native", lambda source, schedules: artifacts)
+    build(repo)
+    anchor = commit(repo, "build: add native nstack")
+    baseline = repo / ".release/baselines.toml"
+    baseline.write_text(baseline.read_text() + f'nstack = "{anchor}"\n')
+    base = commit(repo, "build: anchor nstack")
+    command(repo, "git", "push", "-q", "origin", "HEAD:main")
+    gh = connect(monkeypatch, repo, base, None)
+    gh.pr["head"]["ref"] = "release/nstack-v1.2.4"
+    preparing.open_release_pr("nstack", "patch", base, "release-app[bot]", 1234, root=repo)
+    gh.writes.clear()
+    tag = "nstack-runtime-" + runtime_pins(artifacts)[0]
+    uploaded = {}
+    downloads = []
+
+    def upload(repository, release_id, name, content):
+        draft = gh.releases[tag]
+        assert repository == "nilpath/test" and release_id == draft["id"] and draft["draft"]
+        assert name not in uploaded
+        assert content == opening.blob(repo, gh.pr["head"]["sha"], f"dist/copilot/plugins/nstack/bin/{name}")
+        uploaded[name] = content
+        draft["assets"].append({"name": name, "state": "uploaded", "digest": "sha256:" + sha256(content).hexdigest()})
+
+    def download(url, digest, size):
+        assert not gh.releases[tag]["draft"]
+        assert url.startswith(f"https://github.com/nilpath/test/releases/download/{tag}/")
+        content = uploaded[url.rsplit("/", 1)[1]]
+        assert len(content) == size and sha256(content).hexdigest() == digest
+        downloads.append(url)
+
+    monkeypatch.setattr(reconciling, "upload_asset", upload)
+    monkeypatch.setattr(reconciling, "verify_download", download)
+    return gh, tag, uploaded, downloads
+
+
+def test_runtime_retry_resumes_partial_draft_and_reuses_public_set(repo, runtime_release, monkeypatch):
+    gh, tag, uploaded, downloads = runtime_release
+    base = gh.main
+    gh.reviews = []
+    with pytest.raises(reconciling.Waiting):
+        release(repo)
+    assert not gh.writes
+    gh.reviews = None
+    upload = reconciling.upload_asset
+
+    def interrupt(*args):
+        if len(uploaded) == 2:
+            raise opening.ReleaseError("Upload interrupted")
+        upload(*args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(reconciling, "upload_asset", interrupt)
+        with pytest.raises(opening.ReleaseError, match="Upload interrupted"):
+            release(repo)
+    assert gh.releases[tag]["draft"] and len(uploaded) == 2
+    gh.fail_publish = True
+    with pytest.raises(opening.ReleaseError, match="Publication failed"):
+        release(repo)
+    assert gh.releases[tag]["draft"] and len(uploaded) == 4
+    gh.fail_publish = False
+    with monkeypatch.context() as patch:
+        def inaccessible(*args):
+            raise opening.ReleaseError("Not public")
+        patch.setattr(reconciling, "verify_download", inaccessible)
+        with pytest.raises(opening.ReleaseError, match="Not public"):
+            release(repo)
+    assert not any(path.startswith("statuses/") or path.endswith("/merge") for path, _ in gh.writes)
+    assert gh.releases[tag]["prerelease"] and gh.releases[tag]["make_latest"] == "false"
+    assert gh.tags[tag]["object"]["sha"] == base
+
+    def check_gate(path, fields):
+        if path.startswith("statuses/") or path.endswith("/merge"):
+            assert len(set(downloads)) == 4
+
+    gh.before = check_gate
+    release(repo)
+    writes = list(gh.writes)
+    release(repo)
+    assert gh.writes == writes and len(downloads) == 4
+    assert set(gh.releases) == {tag, "nstack/v1.2.4"}
+    assert not gh.releases["nstack/v1.2.4"]["draft"]
+
+
+def test_runtime_public_set_keeps_earlier_protected_tag(repo, runtime_release):
+    gh, tag, uploaded, downloads = runtime_release
+    earlier = command(repo, "git", "rev-parse", gh.main + "^")
+    gh.tags[tag] = {"object": {"type": "commit", "sha": earlier}}
+    uploaded.update({f"nstack-{target}": target.encode() for target in NATIVE_TARGETS})
+    gh.releases[tag] = {
+        "id": 90, "name": tag, "tag_name": tag, "target_commitish": earlier, "body": "",
+        "prerelease": True, "draft": False,
+        "assets": [{"name": name, "state": "uploaded", "digest": "sha256:" + sha256(content).hexdigest()}
+                   for name, content in uploaded.items()],
+    }
+    release(repo)
+    assert len(set(downloads)) == 4
+    assert gh.tags[tag]["object"]["sha"] == earlier
+    assert gh.writes[0][0].startswith("statuses/")
+
+
+@pytest.mark.parametrize("change", ["digest", "draft", "tag", "review", "head", "base"])
+def test_runtime_conflict_or_lost_authority_blocks_readiness(repo, runtime_release, monkeypatch, change):
+    gh, tag, uploaded, downloads = runtime_release
+    if change in {"digest", "draft", "tag"}:
+        gh.fail_publish = True
+        with pytest.raises(opening.ReleaseError, match="Publication failed"):
+            release(repo)
+        gh.fail_publish = False
+        if change == "digest":
+            gh.releases[tag]["assets"][0]["digest"] = "sha256:" + "0" * 64
+        elif change == "draft":
+            gh.releases[tag]["name"] = "edited"
+        else:
+            gh.tags[tag]["object"]["sha"] = gh.pr["head"]["sha"]
+        gh.writes.clear()
+    else:
+        download = reconciling.verify_download
+
+        def revoke(*args):
+            download(*args)
+            if change == "review":
+                gh.reviews = []
+            elif change == "head":
+                gh.pr["head"]["sha"] = gh.main
+            else:
+                gh.main = gh.pr["head"]["sha"]
+
+        monkeypatch.setattr(reconciling, "verify_download", revoke)
+    with pytest.raises(opening.ReleaseError):
+        release(repo)
+    assert not any(path.startswith("statuses/") or path.endswith("/merge") for path, _ in gh.writes)
+    assert not gh.pr["merged"]
+
+
+@pytest.mark.parametrize("status,body", [(0, b"correct"), (0, b"corrupt"), (22, b"correct")])
+def test_runtime_download_requires_anonymous_https_and_exact_digest(monkeypatch, status, body):
+    url = "https://github.com/nilpath/test/releases/download/runtime/nstack-linux-arm64"
+
+    def curl(args, *, env, capture_output):
+        assert args[:2] == ["curl", "-q"] and not env and capture_output
+        assert args[args.index("--proto") + 1] == "=https" and args[-1] == url
+        assert "--location" in args and "--fail" in args
+        return subprocess.CompletedProcess(args, status, body)
+
+    monkeypatch.setattr(subprocess, "run", curl)
+    digest = sha256(b"correct").hexdigest()
+    if status or body != b"correct":
+        with pytest.raises(opening.ReleaseError, match="download failed|digest mismatch"):
+            reconciling.verify_download(url, digest, 7)
+    else:
+        reconciling.verify_download(url, digest, 7)
 
 
 def merged_release(repo, monkeypatch):
