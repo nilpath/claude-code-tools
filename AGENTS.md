@@ -108,8 +108,9 @@ See [ai_docs/release-workflow.md](ai_docs/release-workflow.md).
 Ordinary changes do not manually bump versions. After merging a plugin's changes,
 run `make release PLUGIN=<plugin> BUMP=<major|minor|patch>` to start the Release
 workflow on `main` without changing your checkout. The GitHub App opens a release
-PR. After CI passes and a human with write access approves its latest commit, the
-App squash-merges it and GitHub Actions publishes the release.
+PR. After CI passes and a human with the Maintain or Admin repository role
+approves its latest commit, the App squash-merges it and GitHub Actions
+publishes the release.
 
 ## Version Sync
 

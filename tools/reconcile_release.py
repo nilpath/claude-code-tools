@@ -47,10 +47,12 @@ def reviewed(root, repo, identity, pr):
         if review["user"]["type"] != "User" or login == identity.actor:
             continue
         permission = gh_api(root, repo, f"collaborators/{quote(login, safe='')}/permission")
-        if permission["permission"] not in {"admin", "maintain", "write"}:
-            continue
         if review["state"] == "CHANGES_REQUESTED":
-            raise Waiting("A current eligible review requests changes")
+            if permission["permission"] in {"admin", "maintain", "write"}:
+                raise Waiting("A current eligible review requests changes")
+            continue
+        if permission.get("role_name") not in {"maintain", "admin"}:
+            continue
         if review["state"] != "APPROVED" or review["commit_id"] != identity.head:
             continue
         submitted = timestamp(review["submitted_at"])

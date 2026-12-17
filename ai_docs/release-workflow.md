@@ -134,12 +134,15 @@ branch, index, or uncommitted files.
    `<plugin>/v<version>` tag, and the published release. Do not publish other
    draft releases by hand.
 
-An approval counts only if a human with write, maintain, or admin permission
-submits it for the PR's current head after the App opens the PR and before any
-merge. Only each reviewer's latest decision by submission time applies. A later
+Only a human with the **Maintain** or **Admin** repository role can approve a
+release. The workflow checks GitHub's `role_name` directly. Write, custom roles,
+and missing role names do not qualify, regardless of `permission`.
+
+The approval must cover the current head after the final push, while the PR is
+open. Only each reviewer's latest decision by submission time applies. A later
 comment does not replace an approval, and a dismissed approval does not count.
-An eligible reviewer whose latest decision requests changes blocks the squash,
-even when another reviewer approved.
+A human with Write, Maintain, or Admin permission can still block the squash by
+requesting changes, even when another reviewer approved.
 
 Do not add features, tooling changes, or hand-edited generated content to a
 release PR. Merge those separately first. The release check accepts only one
