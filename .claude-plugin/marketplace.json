@@ -49,7 +49,7 @@
       "name": "engineering-workflow",
       "source": "./dist/claude/plugins/engineering-workflow",
       "description": "Research → design → plan → implement → review pipeline. Orchestrator skills plus the reviewer, researcher, and implementation agents they delegate to, and core engineering principles.",
-      "version": "0.8.2",
+      "version": "0.8.3",
       "author": {
         "name": "Christoffer Ahrling",
         "url": "https://github.com/nilpath"

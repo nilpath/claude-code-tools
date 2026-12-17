@@ -9,7 +9,7 @@ Native Copilot use inside VS Code is not supported. Copilot CLI in a VS Code ter
 | Plugin | Version | Contents | Claude Code | Copilot | Codex |
 | --- | --- | --- | --- | --- | --- |
 | **git-tools** | 0.9.0 | 6 git/gh workflow skills | ✅ | ✅ | ✅ |
-| **engineering-workflow** | 0.8.2 | research→plan→implement→review pipeline: 5 skills, 10 agents, context7 MCP | ✅ | ✅¹ | ✅¹ |
+| **engineering-workflow** | 0.8.3 | research→plan→implement→review pipeline: 5 skills, 10 agents, context7 MCP | ✅ | ✅¹ | ✅¹ |
 | **documentation** | 0.8.0 | writing-documentation + mermaid skills, doc-writer/doc-auditor agents | ✅ | ✅¹ | ✅¹ |
 | **authoring-tools** | 0.9.0 | Native creating-skills; Claude-only creating-agents | ✅ | Source³ | Source³ |
 | **nstack** | 0.4.1 | Engineering backbone adapted from pstack: coordinator with sixteen playbooks and standard-library Python helpers, 8 workflow skills plus 24 imported principles, 4 nstack-local principle adaptations, and 15 supporting skills (51 total), 3 agents, per-role models via a hook² | ✅ | ✅ | ✅ |
