@@ -1,6 +1,7 @@
 """Unit tests for the buildkit translation core."""
 
 from copy import deepcopy
+from hashlib import sha256
 from pathlib import Path
 import json
 import os
@@ -22,7 +23,7 @@ from buildkit.fm import (
 from buildkit.manifests import write_copilot_plugin_manifest
 from buildkit.toolmap import parse_entry, resolve_model_tier, split_tool_list, translate_tools
 from buildkit.render import make_environment, render_text
-from buildkit.native import NATIVE_TARGETS, compile_native, go_version, install_native
+from buildkit.native import NATIVE_TARGETS, compile_native, go_version, install_native, runtime_pins
 from buildkit.ownership import snapshot
 from native_fixture import add_runtime
 
@@ -46,8 +47,11 @@ def native_trees(tmp_path_factory):
     try:
         with pytest.MonkeyPatch.context() as monkeypatch:
             monkeypatch.setattr(os, "defpath", str(root / "no OS tools"))
-            build(root, out_root=first)
-            build(independent, out_root=second)
+            original = build(root, out_root=first).artifacts["nstack"]
+            rebuilt = build(independent, out_root=second).artifacts["nstack"]
+            assert runtime_pins(original) == runtime_pins(rebuilt)
+            for target, content in original.items():
+                assert content == (first / f"dist/claude/plugins/nstack/bin/nstack-{target}").read_bytes()
     finally:
         subprocess.run(["git", "-C", str(root), "worktree", "remove", "--force",
                         str(independent)], check=True)
@@ -140,12 +144,26 @@ def test_native_selector_fails_locally(tmp_path, failure):
         assert process.stderr == f"nstack: missing or non-executable target {system}-{machine} at {binary}\n"
 
 
+def test_runtime_pins_hash_sorted_ascii_records():
+    artifacts = {target: target.encode() for target in reversed(NATIVE_TARGETS)}
+    expected = {target: sha256(target.encode()).hexdigest() for target in sorted(NATIVE_TARGETS)}
+    records = "".join(f"{target} {digest}\n" for target, digest in expected.items())
+    key, pins = runtime_pins(artifacts)
+    assert pins == expected
+    assert key == sha256(records.encode("ascii")).hexdigest()
+    artifacts["linux-arm64"] += b"changed"
+    assert runtime_pins(artifacts)[0] != key
+    del artifacts["linux-arm64"]
+    with pytest.raises(ValueError, match="every native target"):
+        runtime_pins(artifacts)
+
+
 def test_native_selection_keeps_registry_entries_without_go(tmp_path, monkeypatch):
     shutil.copytree(REPO_ROOT / "src", tmp_path / "src", ignore=shutil.ignore_patterns("runtime"))
     add_runtime(tmp_path, "nstack")
     monkeypatch.setenv("PATH", str(tmp_path / "no tools"))
     output = tmp_path / "output"
-    build(tmp_path, out_root=output, native={"git-tools"})
+    assert not build(tmp_path, out_root=output, native={"git-tools"}).artifacts
     assert not list(output.glob("dist/*/plugins/nstack/bin"))
     for registry in (".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json",
                      ".github/plugin/marketplace.json"):

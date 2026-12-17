@@ -162,9 +162,10 @@ def changelog_offset(raw):
     return match.start()
 
 
-def render_release(work, base_sha, release):
+def render_release(work, base_sha, release) -> dict[str, bytes]:
     sys.path.insert(0, str(ROOT / "tools/buildkit/src"))
     from buildkit.build import build
+    from buildkit.native import runtime_pins
 
     source = work / release.source
     source.write_bytes(replace_version(source.read_bytes(), release.target_version))
@@ -176,7 +177,9 @@ def render_release(work, base_sha, release):
     changelog.write_bytes(old[:offset] + section + old[offset:])
     with tempfile.TemporaryDirectory(prefix="nilpath-render-") as directory:
         output = Path(directory)
-        build(work, out_root=output, native={release.plugin})
+        result = build(work, out_root=output, native={release.plugin})
+        if release.plugin == "nstack" and release.plugin in result.artifacts:
+            runtime_pins(result.artifacts[release.plugin])
         for client in CLIENTS:
             relative = f"dist/{client}/plugins/{release.plugin}"
             target = work / relative
@@ -187,6 +190,7 @@ def render_release(work, base_sha, release):
         for registry in REGISTRIES:
             target = work / registry
             target.write_bytes(replace_registry_entry(target.read_bytes(), (output / registry).read_bytes(), release.plugin))
+    return result.artifacts.get(release.plugin, {})
 
 
 def pages(root, repo, path, key=None):
@@ -246,17 +250,23 @@ def require_unpublished(root, repo, tag):
 
 def expected_tree(root, base_sha, release):
     with worktree(root, base_sha) as work:
-        render_release(work, base_sha, release)
+        artifacts = render_release(work, base_sha, release)
         git(work, "add", "--all")
-        return git(work, "write-tree")
+        return git(work, "write-tree"), artifacts
+
+
+def verify_tree(root, base_sha, head_sha, release):
+    tree, artifacts = expected_tree(root, base_sha, release)
+    require(git(root, "rev-parse", f"{head_sha}^{{tree}}") == tree,
+            "Release is not prepared yet or differs from the exact protected render")
+    return artifacts
 
 
 def prepare_release(base_sha, head_sha, check_only=True, *, root=ROOT, head_ref=None):
     require(check_only, "Preparation pushes were removed. Use the protected dispatch.")
     release = release_request(root, base_sha, head_sha)
     require(head_ref is None or head_ref == release.branch, "Invalid release branch")
-    require(git(root, "rev-parse", f"{head_sha}^{{tree}}") == expected_tree(root, base_sha, release),
-            "Release is not prepared yet or differs from the exact protected render")
+    verify_tree(root, base_sha, head_sha, release)
     return release
 
 
@@ -286,7 +296,7 @@ def open_release_pr(plugin, bump, base_sha, actor, user_id, *, root=ROOT):
     previous = version_field(blob(root, base_sha, f"src/plugins/{plugin}/plugin.yaml"))
     release = ReleaseBump(plugin, previous, bump_version(previous, bump))
     repo = repository(root)
-    tree = expected_tree(root, base_sha, release)
+    tree, _ = expected_tree(root, base_sha, release)
     history = pages(root, repo, f"pulls?state=all&head={quote(repo.split('/')[0] + ':' + release.branch, safe='')}&base=main")
     history = [gh_api(root, repo, f"pulls/{pr['number']}") for pr in history]
     prs = [pr for pr in history if pr["state"] == "open" or pr["merged"]]

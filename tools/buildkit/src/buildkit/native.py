@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,14 @@ import subprocess
 import tempfile
 
 NATIVE_TARGETS = ("darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64")
+
+
+def runtime_pins(artifacts: dict[str, bytes]) -> tuple[str, dict[str, str]]:
+    if artifacts.keys() != set(NATIVE_TARGETS) or not all(artifacts.values()):
+        raise ValueError("Expected one nonempty runtime for every native target")
+    pins = {target: sha256(artifacts[target]).hexdigest() for target in sorted(artifacts)}
+    records = "".join(f"{target} {digest}\n" for target, digest in pins.items())
+    return sha256(records.encode("ascii")).hexdigest(), pins
 
 
 def go_version(module: str) -> str:

@@ -3,8 +3,9 @@
 Merge ordinary source changes first. Then run `make release` to start the Release
 workflow on `main`. A GitHub App that you set up once opens a non-draft PR with
 the version bump, changelog, and generated files. Review and approve the PR.
-After CI passes, the App squash-merges it. GitHub Actions then tags the squash
-commit and publishes the plugin's release.
+After CI passes, GitHub Actions publishes and verifies the runtime for nstack
+only. The App squash-merges the PR. GitHub Actions then tags the squash commit
+and publishes the plugin's release.
 
 ## Set up releases
 
@@ -39,7 +40,8 @@ A repository admin completes these steps once. No script changes these settings.
    Require branches to be up to date before merging. Require one approval,
    including approval of the latest push. Allow only squash merges.
    Keep `release-ready` optional until you see GitHub Actions report it on
-   both ordinary and release PRs.
+   both ordinary and release PRs. Then require it from **GitHub Actions** before
+   relying on the runtime gate to prevent an early manual merge.
 5. Test dispatch, CI, approval, and recovery in a separately authorized
    disposable repository. Then allow real release requests.
 
@@ -129,7 +131,8 @@ branch, index, or uncommitted files.
 2. Inspect the PR's version, changelog, current-version README fields, and
    installation files for each client.
 3. Approve the PR's latest commit, before or after CI finishes. Do not merge the
-   PR, convert it to a draft, or push to its branch.
+   PR, convert it to a draft, or push to its branch. For nstack, approval also
+   authorizes public distribution of all four runtime executables.
 4. After the App squash-merges the PR, inspect the squash commit, the
    `<plugin>/v<version>` tag, and the published release. Do not publish other
    draft releases by hand.
@@ -161,8 +164,28 @@ plugin-version tag. Before the first tag, `.release/baselines.toml` supplies the
 reviewed historical anchor. It is not a second version authority.
 
 This command does not support marketplace-metadata releases, unanchored initial
-releases, multi-plugin batches, or separate runtime assets. Runtime executables
-stay bundled in the selected plugin's generated files.
+releases, or multi-plugin batches.
+
+### Verify and recover an nstack runtime
+
+PR checks build offline. After approval and CI, `reconcile` rebuilds from the
+protected base, including each client's hourly schedule, and compares the entire
+candidate tree. The four `nstack-<target>` files stay bundled. The same raw bytes
+go into a GitHub prerelease that never becomes latest. Its `nstack-runtime-<set>`
+tag points to the original protected base. The set is the SHA-256 of sorted ASCII
+`<target> <sha256>\n` records, one per executable. Later releases with identical
+bytes reuse the published set without moving its tag.
+
+Look for four `verified` records in the Release job log. Each gives the public
+URL and SHA-256 of a download made without credentials. A private download,
+missing asset, or wrong digest blocks `release-ready` and the squash. The job
+rechecks approval, CI, head, and base before readiness and again before squash.
+
+Re-run the failed job to resume a matching draft on the same base. The job
+uploads only missing files. If the tag, draft, or bytes conflict, stop and
+inspect the reported mismatch. Never overwrite an asset or move a tag. A
+review change after publication can leave an unreferenced public set. Keep it;
+a retry verifies the downloads again.
 
 ## Recover a failed release
 

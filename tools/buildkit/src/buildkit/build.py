@@ -25,6 +25,7 @@ ALL_TARGETS = ("claude", "copilot", "codex")
 class BuildResult:
     warnings: list[str] = field(default_factory=list)
     written: list[Path] = field(default_factory=list)
+    artifacts: dict[str, dict[str, bytes]] = field(default_factory=dict)
 
 
 def discover_skills(plugin: PluginConfig) -> list[Path]:
@@ -213,6 +214,7 @@ def build(
                 client: harness.raw["prose"]["schedule_hourly"]
                 for client, harness in cfg.harnesses.items()
             })
+            result.artifacts[plugin.name] = artifacts
         for target in targets:
             harness = cfg.harnesses[target]
             plugin_dir = _plugin_dist_dir(out_root, harness, plugin)
