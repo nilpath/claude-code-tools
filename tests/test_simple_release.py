@@ -118,8 +118,7 @@ class GitHub:
         self.jobs = None
         self.attempts = {}
         self.attempt_jobs = {}
-        self.permission = "write"
-        self.permissions = {}
+        self.permissions = {"maintainer": {"permission": "write", "role_name": "maintain"}}
         self.source = None
         self.rules = [{"type": "required_status_checks", "parameters": {
             "strict_required_status_checks_policy": True,
@@ -170,7 +169,7 @@ class GitHub:
                 "commit_id": self.pr["head"]["sha"], "submitted_at": "2026-12-17T10:01:00Z",
             }]
         if path.startswith("collaborators/"):
-            return {"permission": self.permissions.get(path.split("/")[1], self.permission)}
+            return self.permissions.get(path.split("/")[1], {"permission": "write", "role_name": "write"})
         if path == "rules/branches/main":
             return self.rules
         if path == "actions/workflows/ci.yml":
@@ -915,7 +914,7 @@ def test_last_eligible_event_releases_once_without_a_waiting_runner(repo, monkey
 
 
 @pytest.mark.parametrize("review_case", [
-    "none", "wrong-head", "dismissed", "blocking", "old-blocking", "bot", "read-only",
+    "none", "wrong-head", "dismissed", "blocking", "old-blocking", "bot",
     "before-push", "missing-push-time", "author",
 ])
 def test_review_state_cannot_authorize_a_release(repo, monkeypatch, review_case):
@@ -938,8 +937,6 @@ def test_review_state_cannot_authorize_a_release(repo, monkeypatch, review_case)
                            "user": {"login": "other", "type": "User"}})
     elif review_case == "bot":
         approval["user"]["type"] = "Bot"
-    elif review_case == "read-only":
-        gh.permission = "read"
     elif review_case == "before-push":
         gh.pushed_at = "2026-12-17T10:02:00Z"
     elif review_case == "missing-push-time":
@@ -952,8 +949,24 @@ def test_review_state_cannot_authorize_a_release(repo, monkeypatch, review_case)
     assert gh.pr["merged"] is False
 
 
+@pytest.mark.parametrize("access", [
+    {"permission": "read", "role_name": "read"},
+    {"permission": "write", "role_name": "write"},
+    {"permission": "write", "role_name": "custom"},
+    {"permission": "admin"},
+])
+def test_release_approval_requires_an_explicit_maintain_or_admin_role(repo, monkeypatch, access):
+    _, _, gh = prepared(monkeypatch, repo)
+    gh.permissions["maintainer"] = access
+    gh.writes.clear()
+    with pytest.raises(opening.ReleaseError, match="approval"):
+        release(repo)
+    assert gh.writes == []
+
+
 def test_latest_review_supersedes_blocking_but_a_comment_does_not_dismiss_approval(repo, monkeypatch):
     _, head, gh = prepared(monkeypatch, repo)
+    gh.permissions["maintainer"] = {"permission": "admin", "role_name": "admin"}
     gh.reviews = [
         {"id": 1, "state": "CHANGES_REQUESTED", "commit_id": head,
          "user": {"login": "maintainer", "type": "User"}, "submitted_at": "2026-12-17T10:00:00Z"},
@@ -1330,7 +1343,7 @@ def test_review_submission_chronology_and_eligibility(repo, monkeypatch, case):
     elif case == "ineligible-blocker":
         gh.reviews.append({**deepcopy(approval), "id": 2, "state": "CHANGES_REQUESTED",
                            "user": {"login": "outsider", "type": "User"}})
-        gh.permissions["outsider"] = "read"
+        gh.permissions["outsider"] = {"permission": "read", "role_name": "read"}
     else:
         approval["submitted_at"] = gh.pushed_at if case == "same-push-time" else gh.pr["merged_at"]
     if case.startswith("same-"):
