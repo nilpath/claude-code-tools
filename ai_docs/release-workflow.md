@@ -1,18 +1,16 @@
 # Release a plugin
 
-Merge ordinary source changes first. `make release` dispatches the protected-main
-Release workflow. Its summary links a fully prepared, non-draft PR authored by the
-release App. Inspect the notes and installation files, then approve the final push
-once. After exact CI passes, the App requests a squash under normal rules.
-The workflow tags and publishes only that plugin's release at the exact squash SHA.
-No runner waits for a human.
+Merge ordinary source changes first. Then run `make release` to start the Release
+workflow on `main`. A GitHub App that you set up once opens a non-draft PR with
+the version bump, changelog, and generated files. Review and approve the PR.
+After CI passes, the App squash-merges it. GitHub Actions then tags the squash
+commit and publishes the plugin's release.
 
 ## Set up releases
 
-Deploy the release scripts and workflows to `main` before using the command.
-The command checks fetched `origin/main`, not an unmerged local implementation.
-Use an existing `gh` login with permission to dispatch Actions workflows.
-The local command never pushes a release branch.
+Before you deploy the release scripts and workflows to `main`, finish every
+release PR that a person opened. The new workflow handles only PRs that the App
+opens. Pause production releases until you complete the setup and test recovery.
 
 Install the declared dependencies:
 
@@ -20,38 +18,30 @@ Install the declared dependencies:
 make install
 ```
 
-The Make targets use `~/.virtualenvs/nilpath-marketplace` by default.
-Set `VENV=/path/to/environment` to use another environment.
-The dependency declarations supply git-cliff 2.13.1 and editable buildkit.
-CI uses Python 3.11 and uv 0.12.23.
+The Make targets use `~/.virtualenvs/nilpath-marketplace` by default. Set
+`VENV=/path/to/environment` to use another environment. The dependencies include
+git-cliff 2.13.1 and editable buildkit. CI uses Python 3.11 and uv 0.12.23.
 
-Complete this one-time admin setup before enabling release requests. These are
-instructions, not changes made by the scripts.
+A repository admin completes these steps once. No script changes these settings.
 
-1. Finish legacy human-authored release PRs. Freeze production release requests
-   during cutover. The new finalizer deliberately refuses those PRs.
-2. Register a private GitHub App with webhooks disabled. Install it only on this
-   repository. Grant **Contents** and **Pull requests** read and write access.
-   Grant no workflow-editing permission and no ruleset bypass.
-3. Create the `release` Actions environment. Restrict it to protected `main`.
-   Do not add a second environment reviewer gate.
-4. Set repository variables `RELEASE_APP_ID` to the App ID or client ID accepted
-   by `actions/create-github-app-token`, and `RELEASE_APP_BOT` to its exact
-   `<app-slug>[bot]` login. Set the environment secret `RELEASE_APP_PRIVATE_KEY`.
-   Record permission names and installation scope, never secret values.
-5. Require `pr-title`, `test-static`, a strictly up-to-date branch, one human
-   approval, approval of the latest push, and squash merging on `main`.
-   Observe the readiness reporter on ordinary and release PRs before adding
-   required `release-ready` from the **GitHub Actions** integration.
-6. Verify dispatch, CI, review wakeups, and recovery in a separately authorized
-   disposable repository before unfreezing production requests.
-
-The App token pushes the complete prepared commit, opens the PR, and requests
-the expected-head squash. It never approves its own PR. The Actions token reports
-readiness and tags and publishes the matching release. No admin bypass or
-persistent auto-merge setting is used. A missing or approval-required CI run is
-not a passing check. If these operations need broader App permissions, stop and
-review the design rather than granting them.
+1. Register a private GitHub App with webhooks disabled. Install it only on this
+   repository. Grant **Contents** and **Pull requests** read and write access so
+   that the App can push the release commit, open the PR, and squash-merge it.
+   Grant no workflow-editing permission and no ruleset bypass. If the workflow
+   needs broader App permissions, stop and review the design instead.
+2. Create a `release` environment and limit its deployment branches to `main`.
+   Add no required reviewers. The PR approval is the only human approval.
+3. Set the repository variables `RELEASE_APP_ID` to the App ID and
+   `RELEASE_APP_BOT` to the App's `<app-slug>[bot]` login. Add the App's private
+   key to the `release` environment as the secret `RELEASE_APP_PRIVATE_KEY`.
+   Record the App's permission names and installation scope, never secret values.
+4. In the `main` ruleset, require `pr-title` and `test-static` from **GitHub Actions**.
+   Require branches to be up to date before merging. Require one approval,
+   including approval of the latest push. Allow only squash merges.
+   Keep `release-ready` optional until you see GitHub Actions report it on
+   both ordinary and release PRs.
+5. Test dispatch, CI, approval, and recovery in a separately authorized
+   disposable repository. Then allow real release requests.
 
 ## Develop an ordinary change
 
@@ -128,147 +118,144 @@ Choose one plugin and one semantic-version increment:
 make release PLUGIN=nstack BUMP=minor
 ```
 
-`BUMP` accepts `major`, `minor`, or `patch`. The command checks fetched
-`origin/main` for the deployed App path and selected plugin, then dispatches
-`release.yml` on `main`. It reports the workflow page. Select your request's run
-there. The run summary contains its prepared PR URL.
-Your current branch, index, and uncommitted files stay unchanged.
+`BUMP` accepts `major`, `minor`, or `patch`. The command checks that fetched
+`origin/main` contains `tools/reconcile_release.py` and a valid plugin version,
+so it works only after the deploy. It then uses your `gh` login, which needs
+permission to run workflows here, to start `release.yml` on `main` and prints a
+link to the workflow's runs. It never pushes a branch or changes your current
+branch, index, or uncommitted files.
 
-1. Inspect the PR's version, changelog, current-version README fields, and
+1. Open your request's run from that link. Its summary links the release PR.
+2. Inspect the PR's version, changelog, current-version README fields, and
    installation files for each client.
-2. Approve that final push as a human with repository write, maintain, or admin
-   permission. Bot reviews and approval of an older head do not count.
-3. Inspect the resulting squash, `<plugin>/v<version>` tag, and published release.
-   Do not click Merge or publish another draft.
+3. Approve the PR's latest commit, before or after CI finishes. Do not merge the
+   PR, convert it to a draft, or push to its branch.
+4. After the App squash-merges the PR, inspect the squash commit, the
+   `<plugin>/v<version>` tag, and the published release. Do not publish other
+   draft releases by hand.
 
-CI and approval can finish in either order. The last event wakes a short trusted
-run that rereads both. A current changes-requested review from an eligible human
-blocks the release.
-Dismissed approvals do not authorize it. A later comment does not dismiss an
-otherwise current approval. Review submission times determine the latest decision,
-not review IDs assigned when a pending review began.
-The review must identify the exact PR head and follow its recorded branch creation.
-Recovery also requires that approval to predate the merge.
+An approval counts only if a human with write, maintain, or admin permission
+submits it for the PR's current head after the App opens the PR and before any
+merge. Only each reviewer's latest decision by submission time applies. A later
+comment does not replace an approval, and a dismissed approval does not count.
+An eligible reviewer whose latest decision requests changes blocks the squash,
+even when another reviewer approved.
 
 Do not add features, tooling changes, or hand-edited generated content to a
-release PR. Merge those changes separately before opening the release PR.
-The release check accepts only one version bump and its exact derived files.
-A branch name alone never permits generated-file changes.
+release PR. Merge those separately first. The release check accepts only one
+version bump and its exact derived files, whatever the branch name.
 
-Preparation renders all plugin metadata into a temporary directory, then copies only
-the selected plugin's client directories and registry entries into the PR.
-It compiles native code only for that selected plugin. An unrelated plugin's
-pending runtime does not require Go or affect promoted files.
-Other plugins' installed bytes and versions remain unchanged even if their
-sources have pending changes. Marketplace metadata is preserved.
-The changelog's heading and introduction stay at the top, followed by the new
-release section and unchanged historical sections.
+Preparation renders all plugin metadata into a temporary directory, then copies
+only the selected plugin's client directories and registry entries into the PR.
+It compiles native code only for that plugin, so an unrelated plugin's pending
+runtime needs no Go and changes no promoted files. Other plugins' installed bytes
+and versions stay unchanged even if their sources have pending changes, and
+marketplace metadata is preserved. The new release section goes below the
+changelog's heading and introduction, above the unchanged history.
 
-The notes use the previous plugin-version tag as their history anchor.
-Before the first tag, `.release/baselines.toml` supplies the reviewed historical
-anchor. It is not a second version authority.
-Notes include selected-plugin and shared-rendering changes, excluding changes
-that affect only another plugin. Existing changelog history stays intact.
+The notes cover selected-plugin and shared-rendering changes since the previous
+plugin-version tag. Before the first tag, `.release/baselines.toml` supplies the
+reviewed historical anchor. It is not a second version authority.
 
-Marketplace-metadata releases, unanchored initial releases, multi-plugin batches,
-and external runtime asset publication are not supported by this command.
-Runtime executables remain bundled in the selected plugin's generated trees.
+This command does not support marketplace-metadata releases, unanchored initial
+releases, multi-plugin batches, or separate runtime assets. Runtime executables
+stay bundled in the selected plugin's generated files.
 
 ## Recover a failed release
 
-Use GitHub Actions' **Re-run jobs** on the original failed run after resolving
-its reported problem. Do not run `make release` again to recover a failure.
-A dispatch rerun retains its original `github.sha`, even after main advances.
-It reconstructs the original exact tree and adopts only an identical App branch
-or PR. A lost push or PR response does not create another prepared commit.
-A merged request returns its original PR URL rather than requesting another bump.
+### Replace a stale request
 
-If main advances before squash, the request stops. Open a fresh release request
-from current main instead of rebasing generated output by hand.
+If `main` advances or someone pushes to the release branch before the squash,
+retrying the job cannot fix the stale PR. Start a new request:
 
-To replace a stale request, close its PR first. Inspect the old release branch
-and confirm that its work can be discarded. Remove any retained temporary
-worktree if one exists, then delete the old remote release branch before a fresh
-dispatch. A closed PR remains part of collision detection. Retrying the same
-version requires explicit retirement of the old request, not silent branch reuse.
-Closing a PR alone does not delete its branch. The scripts do not delete it.
-If a fresh dispatch stops after creating a different exact App head, retrying that
-dispatch can adopt the new branch. It cannot adopt a retired PR's old head.
+1. Close the PR, if one exists.
+2. Confirm that the `release/<plugin>-v<version>` branch holds no work to keep,
+   then delete the remote branch. Closing the PR does not delete it, and a new
+   dispatch refuses a branch that still points at a closed PR's head.
+3. Run `make release` again. Do not rebase generated output by hand.
 
-Branch writes use explicit Git ref preconditions. Creation requires an absent
-remote branch. There is one prepared App commit directly on the protected base.
-No PR-triggered job adds another preparation commit. The empty
-`--force-with-lease` precondition creates only an absent branch. It cannot replace
-existing history.
+### Re-run before the squash
 
-Commit authorship alone does not prove who pushed. Repository activity must show
-the configured App creating `refs/heads/release/...` from forty zeros to the exact
-prepared head before the PR opened. A later push, including a push of the same
-SHA, stops the request. Missing activity evidence stops it too. Branch adoption
-checks the same evidence before opening a PR. Merged recovery examines activity
-through the merge time, so later branch deletion or reuse cannot replace the
-original identity.
+Fix the reported problem, then use GitHub Actions' **Re-run jobs** on the failed
+run. Do not run `make release` again. A dispatch re-run keeps its original `main`
+commit and reuses the App's branch or PR when their files match, so a lost push
+or PR response never creates a second release commit. A run that waits for
+approval or CI does not fail, so it needs no re-run.
 
-Tags use `<plugin>/v<version>` and identify the merged PR's `merge_commit_sha`.
-They do not trigger preparation. Retrying tagging accepts an existing tag only
-when it already points at that merge commit. A conflicting tag fails and is
-never moved. A pre-existing target tag or release blocks an unmerged request.
-After squash, only a release with that exact tag, target SHA, name, notes,
-no assets, and no prerelease flag can be reused. A matching draft is published.
-Edited drafts stop recovery. Historical drafts for other tags stay untouched.
+### Re-run after the squash
 
-The App's merged event and trusted CI or review wakeups use the same per-PR
-reconciler without canceling an active write. After a lost squash response or a
-failure before publication, rerun by the original PR identity. Recovery rechecks
-App provenance, exact reviewed head, eligible human review, CI provenance, one
-squash parent, and the protected reconstruction. It uses the PR's actual
-`merge_commit_sha`, never a later main tip. A merged state alone is not approval.
-Missing authorization after squash fails the job with a publication-blocked
-diagnostic. It is not a successful waiting result.
+Do not run `make release` again. The version bump is already on `main`, so a
+new request would bump the version again. Fix the reported problem and select
+**Re-run jobs** on the failed run.
 
-GitHub can reject a release against a historical commit when its workflows differ
-from current main. The workflow does not substitute a newer commit or add broader
-credentials to work around that failure.
+The workflow checks the approval, CI results, repository rules, and generated
+files again. It verifies that the App created the squash commit and that its
+only parent is the original `main` commit. If a person merged the PR, the
+workflow refuses to tag or publish the release. If the pre-merge approval or
+CI results no longer qualify, the run fails with
+`Release is already squashed but publication is blocked`.
+
+GitHub can reject a release on a historical commit whose workflows differ from
+`main`. The workflow never retries with a newer commit or broader credentials.
 
 ## Trust and verification
 
-Dispatch checks out its captured protected-main commit. A read-only resolver
-checks out protected main and verifies the wake's source workflow ID, event,
-repository, branch, and exact head. Job conditions skip unrelated main pushes,
-manual CI runs, fork runs, and nonrelease branches before allocating a runner.
-Closed unmerged requests do not reconcile. The checkout-free `release-review.yml` is only
-a signal. The resolver fetches no artifacts and runs no candidate code.
-If the source run has no PR association, live same-repository branch and exact-SHA
-lookup must identify one App PR. Missing or ambiguous identities stop the run.
+Release jobs use code from `main`. They never check out the release PR or
+restore its caches or artifacts. `open_release_pr` uses the commit at the tip
+of `main` when the workflow started.
 
-Reconciliation is bound to the resolver's base and head. It independently verifies
-protected ancestry and rejects a changed head or parent before rendering.
-It checks out the original protected parent, not the PR. It reads the
-candidate only as Git data and reconstructs the complete tree using the existing
-renderer. It restores no candidate caches or artifacts. Only the selected plugin
-can require Go. Every release effect rechecks the live PR, main, reviews, and CI.
-CI must come from the canonical `ci.yml` PR run for that head and base, with
-successful `pr-title`, `test-static`, and `exact-release / verify` jobs.
-Partial reruns use the latest execution of each required job, including unchanged
-successful jobs from earlier attempts. Recovery selects the latest run created
-before merge and requires each effective job to have completed before merge.
-It reads historical attempts when a rerun starts after merge. Such a rerun cannot
-replace a failed pre-merge attempt or invalidate an earlier successful one.
-A mutable run `updated_at` timestamp is not completion evidence. A failed latest
-run or required job cannot fall back to an older success.
-The reconciler does not wait on its own `release-ready` status.
-Rules must require strict freshness and approval of the latest push. Required
-checks must name the GitHub Actions integration, ID `15368`. The optional
-`exact-release / verify` requirement is supported alongside the two standard
-checks and `release-ready`. Unknown check names or producers stop the run for a policy review.
-Ordinary PR CI and exact verification remain read-only.
+The read-only `resolve` job runs after a release PR merges or a CI or review
+workflow finishes. `release-review.yml` signals a review change without
+checking out code. `resolve` skips forks, branches outside `release/`, and
+manual or push-triggered CI runs. For a workflow event, it verifies the
+workflow ID, event type, repository, branch, and head commit. If the run lists
+no PR, `resolve` looks up the branch and head commit. Exactly one App PR must
+match. Closed, unmerged PRs do not trigger release work.
 
-No GitHub transaction covers the review read, squash, tag, and publication.
-Normal repository rules still enforce the App's expected-head squash.
-The finalizer rechecks the tag and release text immediately before publication.
-A concurrent revocation can stop the next effect without undoing an earlier one.
+`reconcile` checks out the release commit's parent, reads the release commit
+only as Git data, and compares its files with a fresh render. It acts only on
+the head and base that `resolve` found and stops if either changed. GitHub has
+no transaction that covers the squash, tag, and publication, so `reconcile`
+rereads the live PR, reviews, CI, `main`, and the `main` rules before each write
+and rechecks the tag and release text just before publication. The App's token
+squash-merges the approved head without auto-merge. The workflow's
+`GITHUB_TOKEN` posts `release-ready` just before the squash, then tags and
+publishes. A new change request or dismissed approval stops the next write but
+does not undo an earlier one. `reconcile` jobs for one PR never overlap, and a
+new one never cancels a running one.
 
-Run the local behavioral checks without a live App:
+CI counts only from a `ci.yml` `pull_request` run on the release head and base
+whose `pr-title`, `test-static`, and `exact-release / verify` jobs succeed. A
+missing run or a run waiting for workflow approval does not count. After a
+partial re-run, each required job's latest attempt counts, and a failed latest
+run or job never falls back to an older success. After the squash, only the
+latest run created before the merge counts, with its last attempt that started
+before the merge. Each required job must have completed before the merge, by the
+job's completion time, not the run's changing `updated_at`.
+
+The `main` rules must still require setup step 4's status checks, up-to-date
+branches, and approvals. Every required check must come from GitHub Actions,
+integration ID `15368`, and be `pr-title`, `test-static`, `release-ready`, or
+`exact-release / verify`. Any other required check or source stops releases.
+
+Tags use `<plugin>/v<version>`, point at the PR's `merge_commit_sha`, and do not
+trigger preparation. Before the squash, an existing tag or release with the
+target name stops the request. After the squash, the workflow accepts a tag only
+at that commit and never moves one. It reuses a release only when the tag,
+target, name, and notes match, with no assets and no prerelease flag, and it
+publishes a matching draft. An edited draft or release stops recovery, and
+drafts for other tags stay untouched.
+
+The App pushes one release commit whose only parent is the dispatch's `main`
+commit. The push uses `--force-with-lease=refs/heads/<branch>:`, so Git creates
+the branch only if it does not exist and never replaces history. Because commit
+authorship does not prove who pushed, the repository activity log must show the
+App creating the branch, from forty zeros to the release commit, before the PR
+opened. A later push, even of the same SHA, or a missing entry stops the request.
+`open_release_pr` checks this before it reuses a branch or opens a PR. After the
+squash, `reconcile` ignores log entries from after the merge.
+
+The release tests need no GitHub App. Run them locally:
 
 ```sh
 export PATH="${VENV:-$HOME/.virtualenvs/nilpath-marketplace}/bin:$PATH"
@@ -277,11 +264,9 @@ pytest tests/test_simple_release.py tests/test_ci_suites.py
 make test-static-no-go
 ```
 
-These tests use disposable local Git repositories, git-cliff, and fake GitHub
-services. They cover ordering, current reviews, exact CI, conflicting identities,
-lost responses, stale requests, and merged recovery. They do not prove hosted
-event delivery, token permissions, branch rules, or public publication behavior.
-Those checks require separate authorization and fixture evidence.
+These tests use disposable local Git repositories, git-cliff, and a fake GitHub
+API. They do not prove GitHub event delivery, token permissions, ruleset
+enforcement, or real publication. Setup step 5 covers those.
 
 ## Verify native packaging
 

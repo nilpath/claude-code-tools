@@ -106,12 +106,10 @@ Creating-skills uses `prose.skill_project_directory` and `prose.skill_personal_d
 
 See [ai_docs/release-workflow.md](ai_docs/release-workflow.md).
 Ordinary changes do not manually bump versions. After merging a plugin's changes,
-run `make release PLUGIN=<plugin> BUMP=<major|minor|patch>`. The command dispatches
-the protected-main Release workflow without changing your checkout.
-The configured App pushes one complete prepared commit and opens a non-draft PR.
-One eligible human approval of that final push authorizes an expected-head squash
-under normal rules, followed by publication at the exact squash SHA.
-Finish legacy human-authored release PRs before enabling this path.
+run `make release PLUGIN=<plugin> BUMP=<major|minor|patch>` to start the Release
+workflow on `main` without changing your checkout. The GitHub App opens a release
+PR. After CI passes and a human with write access approves its latest commit, the
+App squash-merges it and GitHub Actions publishes the release.
 
 ## Version Sync
 
@@ -139,18 +137,20 @@ metadata remain unchanged, even when their sources have pending changes.
   and runs tests against fresh temporary output.
 - A release PR contains one source-version bump and its exact derived files.
   Only a validated release PR may change generated paths.
-- Dispatch preparation and reconciliation use protected code. Candidate commits
-  are Git data only. Never run candidate tools, dependencies, templates, caches,
-  or artifacts with write credentials.
-- Require `pr-title`, `test-static`, an up-to-date branch, human approval of the
-  latest push, and squash merging. Configure `release-ready` from GitHub Actions
-  only after its reporting rollout is verified. Review the prepared output.
+- Release jobs run `main` code and read the release commit only as Git data.
+  Never run a release PR's tools, dependencies, templates, caches, or artifacts
+  with write credentials.
+- Require `pr-title` and `test-static` from GitHub Actions, an up-to-date branch,
+  approval of the latest push, and squash merging. Add `release-ready` only after
+  seeing it reported on ordinary and release PRs. An unrecognized required check
+  or source stops releases.
 - Tags use `<plugin>/v<version>` and point to the PR's merge commit, never a later
   main tip. Conflicting tags fail instead of moving.
-- Retries use the original dispatch base or merged PR identity. Never request a
-  second bump to recover publication, move a tag, or publish historical drafts.
+- For a stale PR, follow [Replace a stale request](ai_docs/release-workflow.md#replace-a-stale-request).
+  Otherwise, retry the failed job in GitHub Actions. Never request another
+  version bump to recover publication, move a tag, or publish historical drafts.
 - Marketplace-metadata releases, initial releases without a historical anchor,
-  multi-plugin batches, and external runtime publication are outside this command.
+  multi-plugin batches, and separate runtime assets are outside this command.
 
 ## Deep Dives
 
