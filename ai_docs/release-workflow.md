@@ -58,6 +58,24 @@ The generated-file guard covers `dist/`, `.claude-plugin/marketplace.json`,
 `.agents/plugins/marketplace.json`, and `.github/plugin/marketplace.json`.
 It rejects additions, deletions, renames, content changes, and mode changes.
 
+The Release workflow also reports an optional `release-ready` commit status for
+ordinary PR heads, including fork heads. It reads the live PR base, head, branch,
+and changed-file count, then reads every file page and both sides of renames.
+It posts success only for an open PR targeting `main` whose head matches the
+event and whose changes avoid the generated paths above. Branches named
+`release/*` never receive ordinary-head success.
+
+The reporter rechecks the PR snapshot before posting. Missing metadata, incomplete
+file lists, more than 3,000 changed files, or API errors fail the reporter without
+posting success. Generated changes receive no status. A previous status on an
+older commit is not removed.
+
+The reporter runs on PR open, push, reopen, and edit events. Edit events use a
+separate concurrency group and never start release preparation.
+Its token has only PR-read and commit-status-write access. It checks out no code
+and uses no GitHub App credentials. `release-ready` is not a required check.
+Preparation, tagging, and the existing required checks remain unchanged.
+
 Check the guard locally against a fetched base:
 
 ```sh
