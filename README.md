@@ -133,9 +133,11 @@ After merging a plugin's changes, open its release PR:
 make release PLUGIN=nstack BUMP=minor
 ```
 
-The command bumps the source version, commits, pushes, and opens a draft PR in an
-isolated worktree. Your current checkout is unchanged. The Release workflow adds
-that plugin's changelog and generated output before review. Squash-merging the PR
-creates a tag at the merge commit and a draft GitHub release. Publishing is manual.
+The command starts the Release workflow on `main` and leaves your checkout
+unchanged. Follow the link in the run summary to the GitHub App's release PR.
+Review the version bump, changelog, and generated files. If you have write,
+maintain, or admin access, approve the latest commit. Once CI passes and the
+App confirms your approval, it squash-merges the PR. GitHub Actions tags the
+squash commit and publishes the plugin's release.
 
 See [ai_docs/release-workflow.md](ai_docs/release-workflow.md) for setup and recovery.

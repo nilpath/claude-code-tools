@@ -1,28 +1,22 @@
-"""Tag the exact reviewed squash merge and create a draft without replacing release text."""
+"""Tag and publish only the exact, live-authorized release."""
 
 from __future__ import annotations
 
-import argparse
 from urllib.parse import quote
 
 from open_release import ROOT, SHA, ReleaseError, blob, gh_api, git, repository, require
-from prepare_release import changelog_offset, release_request
+from prepare_release import changelog_offset, pages, release_request
 
 
 def existing_release(root, repo, tag):
-    matches = []
-    page = 1
-    while True:
-        releases = gh_api(root, repo, f"releases?per_page=100&page={page}")
-        matches.extend(release for release in releases if release["tag_name"] == tag)
-        if len(releases) < 100:
-            break
-        page += 1
+    matches = [release for release in pages(root, repo, "releases") if release["tag_name"] == tag]
     require(len(matches) <= 1, f"Multiple releases use tag {tag}; inspect them before retrying")
     return matches[0] if matches else None
 
 
-def tag_release(pr_number, merge_sha, *, root=ROOT):
+def tag_release(pr_number, merge_sha, *, root=ROOT, validate=None):
+    require(validate is not None, "Publication requires the reconciler's live authorization")
+    validate()
     require(SHA.fullmatch(merge_sha), "Expected an exact merge commit SHA")
     repo = repository(root)
     pr = gh_api(root, repo, f"pulls/{pr_number}")
@@ -48,6 +42,12 @@ def tag_release(pr_number, merge_sha, *, root=ROOT):
     require(notes, "Empty reviewed release notes")
     tag_path = "git/ref/tags/" + quote(release.tag, safe="")
 
+    def verify_release(found):
+        require(found["tag_name"] == release.tag and found["target_commitish"] == merge_sha
+                and found["name"] == release.tag and found["body"] == notes
+                and found["prerelease"] is False and found.get("assets") == [],
+                "Conflicting or edited release. No release text or assets will be overwritten.")
+
     def verify_tag(ref):
         obj = ref["object"]
         for _ in range(10):
@@ -57,8 +57,12 @@ def tag_release(pr_number, merge_sha, *, root=ROOT):
         require(obj["type"] == "commit" and obj["sha"] == merge_sha,
                 f"Tag {release.tag} already points elsewhere. It will not be moved.")
 
+    found = existing_release(root, repo, release.tag)
+    if found is not None:
+        verify_release(found)
     existing = gh_api(root, repo, tag_path, missing=True)
     if existing is None:
+        validate()
         try:
             gh_api(root, repo, "git/refs", ref="refs/tags/" + release.tag, sha=merge_sha)
         except ReleaseError:
@@ -66,29 +70,29 @@ def tag_release(pr_number, merge_sha, *, root=ROOT):
             if existing is None:
                 raise
     verify_tag(existing or gh_api(root, repo, tag_path))
-    found = existing_release(root, repo, release.tag)
-    if found is not None:
-        return found["html_url"]
-    try:
-        result = gh_api(root, repo, "releases", tag_name=release.tag, target_commitish=merge_sha,
-                        name=release.tag, body=notes, draft=True)
-    except ReleaseError:
-        result = existing_release(root, repo, release.tag)
-        if result is None:
-            raise
-    return result["html_url"]
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pr", type=int, required=True)
-    parser.add_argument("--merge-sha", required=True)
-    args = parser.parse_args()
-    try:
-        print(tag_release(args.pr, args.merge_sha))
-    except (ReleaseError, OSError) as exc:
-        parser.exit(1, f"{exc}\nRe-run jobs after resolving the failure. Existing tags and release text are never overwritten.\n")
-
-
-if __name__ == "__main__":
-    main()
+    if found is None:
+        validate()
+        verify_tag(gh_api(root, repo, tag_path))
+        try:
+            found = gh_api(root, repo, "releases", tag_name=release.tag, target_commitish=merge_sha,
+                           name=release.tag, body=notes, draft=True, prerelease=False)
+        except ReleaseError:
+            found = existing_release(root, repo, release.tag)
+            if found is None:
+                raise
+    verify_release(found)
+    if found["draft"]:
+        current = gh_api(root, repo, f"releases/{found['id']}")
+        verify_release(current)
+        if current["draft"]:
+            validate()
+            verify_tag(gh_api(root, repo, tag_path))
+            current = gh_api(root, repo, f"releases/{found['id']}")
+            verify_release(current)
+            found = (gh_api(root, repo, f"releases/{found['id']}", method="PATCH", draft=False)
+                     if current["draft"] else current)
+        else:
+            found = current
+        verify_release(found)
+        require(not found["draft"], "Publication did not complete. Re-run this release job.")
+    return found["html_url"]
