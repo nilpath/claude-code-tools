@@ -85,7 +85,7 @@
       "name": "nstack",
       "source": "./dist/claude/plugins/nstack",
       "description": "Portable engineering backbone adapted from pstack. An explicit coordinator with engineering, experiment, PR, orchestration, recovery, and cleanup playbooks; how/why grounding; deliberate delegation; evidence-driven verification; and per-role models.",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "author": {
         "name": "Christoffer Ahrling",
         "url": "https://github.com/nilpath"
