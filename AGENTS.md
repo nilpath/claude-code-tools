@@ -106,11 +106,12 @@ Creating-skills uses `prose.skill_project_directory` and `prose.skill_personal_d
 
 See [ai_docs/release-workflow.md](ai_docs/release-workflow.md).
 Ordinary changes do not manually bump versions. After merging a plugin's changes,
-run `make release PLUGIN=<plugin> BUMP=<major|minor|patch>`. The command creates a
-version-bump commit and opens a draft PR without changing your current checkout.
-The Release workflow prepares that plugin's notes and generated output in the PR.
-After human review and squash merge, it tags the merge commit and creates a draft
-GitHub release. Publishing remains manual.
+run `make release PLUGIN=<plugin> BUMP=<major|minor|patch>`. The command dispatches
+the protected-main Release workflow without changing your checkout.
+The configured App pushes one complete prepared commit and opens a non-draft PR.
+One eligible human approval of that final push authorizes an expected-head squash
+under normal rules, followed by publication at the exact squash SHA.
+Finish legacy human-authored release PRs before enabling this path.
 
 ## Version Sync
 
@@ -138,14 +139,18 @@ metadata remain unchanged, even when their sources have pending changes.
   and runs tests against fresh temporary output.
 - A release PR contains one source-version bump and its exact derived files.
   Only a validated release PR may change generated paths.
-- Privileged preparation uses protected-main code. It reads the candidate as Git
-  data and never runs candidate tools, dependencies, or templates.
+- Dispatch preparation and reconciliation use protected code. Candidate commits
+  are Git data only. Never run candidate tools, dependencies, templates, caches,
+  or artifacts with write credentials.
 - Require `pr-title`, `test-static`, an up-to-date branch, human approval of the
-  latest push, and squash merging. Review the prepared output before merging.
+  latest push, and squash merging. Configure `release-ready` from GitHub Actions
+  only after its reporting rollout is verified. Review the prepared output.
 - Tags use `<plugin>/v<version>` and point to the PR's merge commit, never a later
   main tip. Conflicting tags fail instead of moving.
+- Retries use the original dispatch base or merged PR identity. Never request a
+  second bump to recover publication, move a tag, or publish historical drafts.
 - Marketplace-metadata releases, initial releases without a historical anchor,
-  multi-plugin batches, and automatic publication are outside this command.
+  multi-plugin batches, and external runtime publication are outside this command.
 
 ## Deep Dives
 

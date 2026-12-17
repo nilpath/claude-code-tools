@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -445,7 +446,7 @@ def test_readiness_events_permissions_and_release_isolation():
         "types": ["opened", "synchronize", "reopened", "edited", "closed"],
     }
     report = workflow["jobs"]["report"]
-    assert report["if"] == "github.event.action != 'closed'"
+    assert report["if"] == "github.event_name == 'pull_request_target' && github.event.action != 'closed'"
     assert report["permissions"] == {"pull-requests": "read", "statuses": "write"}
     assert len(report["steps"]) == 1
     assert set(report["steps"][0]) == {"name", "env", "run"}
@@ -456,9 +457,83 @@ def test_readiness_events_permissions_and_release_isolation():
         "EVENT_HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
         "GH_API_URL": "${{ github.api_url }}",
     }
-    assert workflow["concurrency"] == {
-        "group": "release-${{ github.event.action == 'edited' && 'report' || 'pr' }}-${{ github.event.pull_request.number }}",
+    assert report["concurrency"] == {
+        "group": "release-report-${{ github.event.pull_request.number }}",
         "cancel-in-progress": False,
     }
-    assert "github.event.action != 'edited' &&" in workflow["jobs"]["prepare"]["if"]
-    assert workflow["jobs"]["tag"]["if"].startswith("github.event.action == 'closed' &&")
+    assert "prepare" not in workflow["jobs"]
+    assert "tag" not in workflow["jobs"]
+    reconcile = workflow["jobs"]["reconcile"]
+    assert reconcile["concurrency"] == {
+        "group": "release-pr-${{ needs.resolve.outputs.pr }}", "cancel-in-progress": False,
+    }
+    assert reconcile["needs"] == "resolve"
+    assert "github.event_name == 'workflow_run'" in workflow["jobs"]["resolve"]["if"]
+    assert "github.event.action == 'closed'" in workflow["jobs"]["resolve"]["if"]
+
+
+def test_app_jobs_only_check_out_protected_code_without_candidate_caches_or_artifacts():
+    jobs = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["jobs"]
+    assert jobs["resolve"]["permissions"] == {"contents": "read", "pull-requests": "read", "actions": "read"}
+    for name in ("open_release_pr", "reconcile"):
+        job = jobs[name]
+        assert job["environment"] == "release"
+        app = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/create-github-app-token@"))
+        assert {k: v for k, v in app["with"].items() if k.startswith("permission-")} == {
+            "permission-contents": "write", "permission-pull-requests": "write",
+        }
+        for step in job["steps"]:
+            action = step.get("uses", "")
+            assert not any(word in action for word in ("download-artifact", "/cache", "upload-artifact"))
+            if "setup-go@" in action:
+                assert step["with"]["cache"] is False
+            if "setup-uv@" in action:
+                assert step["with"]["enable-cache"] is False
+    dispatch = jobs["open_release_pr"]
+    assert dispatch["if"] == "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+    assert dispatch["env"]["BASE_SHA"] == "${{ github.sha }}"
+    assert next(s for s in dispatch["steps"] if "checkout@" in s.get("uses", ""))["with"]["ref"] == "${{ github.sha }}"
+    reconcile = jobs["reconcile"]
+    assert next(s for s in reconcile["steps"] if "checkout@" in s.get("uses", ""))["with"] == {
+        "ref": "${{ needs.resolve.outputs.base }}", "fetch-depth": 0, "persist-credentials": False,
+    }
+    app = next(s for s in reconcile["steps"] if "create-github-app-token@" in s.get("uses", ""))
+    assert app["if"] == "needs.resolve.outputs.merged != 'true'"
+    command = reconcile["steps"][-1]["run"]
+    assert '--base-sha "$BASE_SHA" --head-sha "$HEAD_SHA"' in command
+    review = yaml.safe_load((WORKFLOWS / "release-review.yml").read_text())
+    assert review["permissions"] == {"contents": "read"}
+    assert review[True]["pull_request_review"]["types"] == ["submitted", "edited", "dismissed"]
+    steps = review["jobs"]["signal"]["steps"]
+    assert len(steps) == 1 and set(steps[0]) == {"name", "run"}
+
+
+@pytest.mark.parametrize("event_name,source_event,branch,repo,merged,expected", [
+    ("workflow_run", "pull_request", "release/alpha-v1.2.4", "owner/repo", False, True),
+    ("workflow_run", "pull_request_review", "release/alpha-v1.2.4", "owner/repo", False, True),
+    ("workflow_run", "pull_request", "release/alpha-v1.2.4", "fork/repo", False, False),
+    ("workflow_run", "push", "main", "owner/repo", False, False),
+    ("workflow_run", "workflow_dispatch", "main", "owner/repo", False, False),
+    ("workflow_run", "pull_request", "feature", "owner/repo", False, False),
+    ("pull_request_target", "", "release/alpha-v1.2.4", "owner/repo", True, True),
+    ("pull_request_target", "", "release/alpha-v1.2.4", "owner/repo", False, False),
+    ("pull_request_target", "", "feature", "owner/repo", True, False),
+])
+def test_release_resolver_job_filters_irrelevant_wakes_before_runner_start(
+    event_name, source_event, branch, repo, merged, expected,
+):
+    expression = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["jobs"]["resolve"]["if"]
+    github = SimpleNamespace(
+        event_name=event_name, repository="owner/repo",
+        event=SimpleNamespace(
+            action="closed",
+            workflow_run=SimpleNamespace(
+                event=source_event, head_branch=branch, head_repository=SimpleNamespace(full_name=repo),
+            ),
+            pull_request=SimpleNamespace(
+                merged=merged, head=SimpleNamespace(ref=branch, repo=SimpleNamespace(full_name=repo)),
+            ),
+        ),
+    )
+    expression = expression.replace("&&", " and ").replace("||", " or ").replace("true", "True")
+    assert eval(expression, {"__builtins__": {}, "startsWith": str.startswith}, {"github": github}) is expected

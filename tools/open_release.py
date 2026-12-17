@@ -1,15 +1,15 @@
-"""Open a draft release PR without touching the caller's checkout."""
+"""Dispatch a protected-main release without touching the caller's checkout."""
 
 from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import re
 import shlex
 import subprocess
-import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,16 +100,19 @@ def repository(root):
     return value
 
 
-def gh_api(root, repo, path, *, missing=False, **fields):
+def gh_api(root, repo, path, *, missing=False, method=None, token=None, **fields):
     args = ["gh", "api", f"repos/{repo}/{path}"]
+    if method:
+        args += ["--method", method]
     for key, value in fields.items():
-        args += ["-F" if isinstance(value, bool) else "-f",
+        args += ["-F" if isinstance(value, (bool, int)) else "-f",
                  f"{key}={str(value).lower() if isinstance(value, bool) else value}"]
-    result = subprocess.run(args, cwd=root, capture_output=True)
+    result = subprocess.run(args, cwd=root, capture_output=True,
+                            env=None if token is None else {**os.environ, "GH_TOKEN": token})
     if missing and result.returncode and b"HTTP 404" in result.stderr:
         return None
     require(result.returncode == 0, f"gh api {path} failed\n{result.stderr.decode(errors='replace')}")
-    return json.loads(result.stdout)
+    return json.loads(result.stdout) if result.stdout.strip() else None
 
 
 def open_release(plugin, bump, root=ROOT):
@@ -117,65 +120,15 @@ def open_release(plugin, bump, root=ROOT):
     require(bump in {"major", "minor", "patch"}, "BUMP must be major, minor or patch")
     git(root, "fetch", "origin", "refs/heads/main:refs/remotes/origin/main")
     base = git(root, "rev-parse", "origin/main")
-    deployed = set(git(root, "ls-tree", "-r", "--name-only", base).splitlines())
-    require({"tools/open_release.py", "tools/prepare_release.py", "tools/tag_release.py"} <= deployed
-            and "tools/release.py" not in deployed,
-            "origin/main does not support simple releases yet. Merge the replacement before running make release.")
-    source = f"src/plugins/{plugin}/plugin.yaml"
-    previous = version_field(blob(root, base, source))
-    release = ReleaseBump(plugin, previous, bump_version(previous, bump))
-    require(not git(root, "tag", "--list", release.tag)
-            and not git(root, "ls-remote", "--tags", "origin", f"refs/tags/{release.tag}"),
-            f"Tag {release.tag} already exists. Inspect it; nothing was overwritten.")
-    require(not git(root, "branch", "--list", release.branch), f"Local branch {release.branch} already exists. Inspect it; nothing was overwritten.")
-    require(not git(root, "ls-remote", "--heads", "origin", f"refs/heads/{release.branch}"),
-            f"Remote branch {release.branch} already exists. Inspect its PR; nothing was overwritten.")
+    require("tools/reconcile_release.py" in git(root, "ls-tree", "-r", "--name-only", base).splitlines(),
+            "origin/main does not support App releases yet. Deploy PR2 and finish App setup first.")
+    version_field(blob(root, base, f"src/plugins/{plugin}/plugin.yaml"))
     repo = repository(root)
-    push = ("-c", "core.hooksPath=/dev/null", "push", "origin",
-            f"--force-with-lease=refs/heads/{release.branch}:", f"HEAD:refs/heads/{release.branch}")
-    create_pr = ("gh", "pr", "create", "--repo", repo, "--base", "main",
-                 "--head", release.branch, "--draft", "--title",
-                 f"chore({plugin}): release v{release.target_version}", "--body",
-                 f"Release {release.tag}.\n\nThe release workflow prepares the files before human review.")
-    work = Path(tempfile.mkdtemp(prefix="nilpath-open-release-")) / "work"
-    try:
-        git(root, "-c", "core.hooksPath=/dev/null", "worktree", "add", "-b", release.branch, str(work), base)
-    except ReleaseError as exc:
-        raise ReleaseError(f"{exc}\nNo push was attempted. Inspect git worktree list and "
-                           f"git branch --list {release.branch}. Temporary location {work}.") from exc
-    try:
-        expected = replace_version(blob(root, base, source), release.target_version)
-        (work / source).write_bytes(expected)
-        git(work, "add", "--", source)
-        require(git(work, "diff", "--cached", "--name-only", base) == source
-                and blob(work, "", source) == expected, "The staged change is not the selected version scalar")
-        git(work, "-c", "core.hooksPath=/dev/null", "commit", "-m", f"chore({plugin}): release v{release.target_version}")
-        require(not git(work, "ls-remote", "--heads", "origin", f"refs/heads/{release.branch}"),
-                f"Remote branch {release.branch} appeared during preparation. Inspect it; nothing was overwritten.")
-        git(work, *push)
-        url = run(work, *create_pr).decode().strip()
-    except (ReleaseError, OSError) as exc:
-        command = shlex.join(create_pr)
-        recovery_push = shlex.join(["git", "-C", str(work), *push])
-        raise ReleaseError(
-            f"{exc}\nRetained worktree {work} and branch {release.branch}.\n"
-            f"Inspect with git -C {shlex.quote(str(work))} status.\n"
-            f"Inspect the remote with git ls-remote --heads origin refs/heads/{release.branch}.\n"
-            f"If committed and the remote is absent, retry {recovery_push}\n"
-            f"If the remote already matches local HEAD, skip the push.\n"
-            f"If not committed, inspect and commit only {source} first.\n"
-            f"After confirming the push, find an existing PR with gh pr list --repo {repo} --head {release.branch}.\n"
-            f"If none exists, run {command}\n"
-            f"After recovery, remove the worktree with git worktree remove {shlex.quote(str(work))}."
-        ) from exc
-    try:
-        git(root, "worktree", "remove", str(work))
-        work.parent.rmdir()
-    except (ReleaseError, OSError) as exc:
-        raise ReleaseError(f"Draft PR created at {url}.\n{exc}\n"
-                           f"Inspect git worktree list and {work.parent}; do not create another PR. "
-                           f"If the worktree remains, remove it with git worktree remove {shlex.quote(str(work))}.") from exc
-    return url
+    run(root, "gh", "workflow", "run", "release.yml", "--repo", repo, "--ref", "main",
+        "-f", f"plugin={plugin}", "-f", f"bump={bump}")
+    return (f"Dispatched Release on main for {plugin} ({bump}). "
+            f"Find this request at https://github.com/{repo}/actions/workflows/release.yml. "
+            "The run summary links its prepared PR. Re-run that run after a failure, not make release.")
 
 
 def main():

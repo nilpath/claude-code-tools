@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+from datetime import datetime
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import sys
 import tempfile
 import tomllib
+from urllib.parse import quote
 
 from open_release import (
-    ROOT, SHA, ReleaseBump, ReleaseError, blob, gh_api, git, replace_version,
+    NAME, ROOT, SHA, ReleaseBump, ReleaseError, blob, bump_version, gh_api, git, replace_version,
     repository, require, run, version_field,
 )
 
@@ -70,8 +73,8 @@ def update_readmes(work, release):
 
 def release_anchor(root, base_sha, release):
     expected = f"{release.plugin}/v{release.previous_version}"
-    tags = git(root, "tag", "--list", f"{release.plugin}/v*").splitlines()
-    require(release.tag not in tags, f"Tag {release.tag} already exists; it cannot identify a new release")
+    tags = [tag for tag in git(root, "tag", "--list", f"{release.plugin}/v*").splitlines()
+            if tag != release.tag]
     if expected in tags:
         anchor = git(root, "rev-parse", f"refs/tags/{expected}^{{commit}}")
     else:
@@ -186,75 +189,186 @@ def render_release(work, base_sha, release):
             target.write_bytes(replace_registry_entry(target.read_bytes(), (output / registry).read_bytes(), release.plugin))
 
 
-def check_live_pr(root, repo, number, base_sha, head_sha, release):
-    pr = gh_api(root, repo, f"pulls/{number}")
-    require(pr["state"] == "open" and not pr["merged"], "Release PR is not open")
-    require(pr["base"]["repo"]["full_name"] == repo and pr["head"]["repo"]["full_name"] == repo,
-            "Release PR must be in the same repository")
-    require(pr["base"]["ref"] == "main" and pr["head"]["ref"] == release.branch, "Invalid release branch")
-    require(pr["base"]["sha"] == base_sha and pr["head"]["sha"] == head_sha,
-            "PR base or head changed. Re-run the workflow on the current request.")
-    require(gh_api(root, repo, "git/ref/heads/main")["object"]["sha"] == base_sha,
-            "main advanced. Close this stale request and open a fresh release from main.")
-    return pr
+def pages(root, repo, path, key=None):
+    result = []
+    for page in range(1, 101):
+        data = gh_api(root, repo, f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}")
+        batch = data[key] if key else data
+        require(isinstance(batch, list) and len(batch) <= 100, "Invalid or incomplete API page")
+        result.extend(batch)
+        if key and len(result) >= data["total_count"]:
+            require(len(result) == data["total_count"], "API result count changed")
+            return result
+        if len(batch) < 100:
+            require(not key, "Incomplete API result list")
+            return result
+    raise ReleaseError("API pagination limit exceeded")
 
 
-def prepare_release(base_sha, head_sha, check_only=False, *, root=ROOT, pr_number=None, head_ref=None):
-    require(check_only or pr_number is not None, "Preparation requires a PR number, or use check_only=True")
-    release = release_request(root, base_sha, head_sha)
-    require(head_ref is None or head_ref == release.branch, "Invalid release branch")
-    repo = repository(root) if pr_number is not None else None
-    live_head = head_sha
-    if repo:
-        live_head = gh_api(root, repo, f"pulls/{pr_number}")["head"]["sha"]
-        check_live_pr(root, repo, pr_number, base_sha, live_head, release)
-        if live_head != head_sha:
-            git(root, "fetch", "--no-tags", "origin", live_head)
-            require(git(root, "show", "-s", "--format=%P", live_head) == head_sha,
-                    "PR head changed outside exact preparation. Re-run on the current request.")
+def timestamp(value):
+    require(isinstance(value, str), "Missing live timestamp")
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    require(parsed.tzinfo is not None, "Timestamp must include a timezone")
+    return parsed
+
+
+def branch_creation(root, repo, branch, head, actor, *, pr=None):
+    ref = "refs/heads/" + branch
+    activities = pages(root, repo, f"activity?ref={quote(ref, safe='')}&direction=desc")
+    cutoff = timestamp(pr["merged_at"]) if pr and pr["merged"] else None
+    relevant = []
+    for item in activities:
+        require(item["ref"] == ref, "Activity belongs to another branch")
+        when = timestamp(item["timestamp"])
+        if cutoff is None or when <= cutoff:
+            relevant.append((when, item))
+    creations = [(when, item) for when, item in relevant if item["activity_type"] == "branch_creation"]
+    require(creations, "Missing App branch creation evidence")
+    created, creation = max(creations, key=lambda entry: entry[0])
+    require(creation["actor"]["login"] == actor and creation["actor"]["type"] == "Bot"
+            and creation["before"] == "0" * 40 and creation["after"] == head,
+            "Branch must be created by the configured App from zeros to the exact head")
+    require(not any(item is not creation and when >= created
+                    and item["activity_type"] in {"push", "force_push", "branch_creation", "branch_deletion"}
+                    for when, item in relevant),
+            "Release branch changed after creation, including a same-SHA push")
+    if pr:
+        require(created <= timestamp(pr["created_at"]), "App branch creation must predate the PR")
+    return created
+
+
+def require_unpublished(root, repo, tag):
+    require(gh_api(root, repo, "git/ref/tags/" + quote(tag, safe=""), missing=True) is None,
+            f"Tag {tag} already exists. Nothing was overwritten.")
+    require(not any(item["tag_name"] == tag for item in pages(root, repo, "releases")),
+            "Target release already exists. Nothing was overwritten.")
+
+
+def expected_tree(root, base_sha, release):
     with worktree(root, base_sha) as work:
-        (work / release.source).write_bytes(replace_version(blob(root, base_sha, release.source), release.target_version))
-        git(work, "add", "--", release.source)
-        request_tree = git(work, "write-tree")
         render_release(work, base_sha, release)
         git(work, "add", "--all")
-        expected = git(work, "write-tree")
-        candidate = git(root, "rev-parse", f"{head_sha}^{{tree}}")
-        require(candidate in {request_tree, expected}, "Candidate is neither a scalar-only request nor the exact prepared release")
-        if live_head != head_sha:
-            require(git(root, "rev-parse", f"{live_head}^{{tree}}") == expected,
-                    "PR head changed outside exact preparation. Re-run on the current request.")
-        if check_only:
-            require(candidate == expected, "Release is not prepared yet. Wait for preparation or re-run its failed job.")
-        elif repo:
-            check_live_pr(root, repo, pr_number, base_sha, live_head, release)
-            if candidate != expected and live_head == head_sha:
-                commit = run(work, "git", "-c", "user.name=github-actions[bot]", "-c",
-                             "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                             "commit-tree", expected, "-p", head_sha,
-                             input=f"chore({release.plugin}): prepare {release.tag}\n".encode()).decode().strip()
-                try:
-                    git(root, "push", "origin", f"--force-with-lease=refs/heads/{release.branch}:{head_sha}",
-                        f"{commit}:refs/heads/{release.branch}")
-                except ReleaseError as exc:
-                    raise ReleaseError(f"{exc}\nNo branch was overwritten. Inspect the PR head, then Re-run jobs. "
-                                       "If main advanced, open a fresh request instead.") from exc
+        return git(work, "write-tree")
+
+
+def prepare_release(base_sha, head_sha, check_only=True, *, root=ROOT, head_ref=None):
+    require(check_only, "Preparation pushes were removed. Use the protected dispatch.")
+    release = release_request(root, base_sha, head_sha)
+    require(head_ref is None or head_ref == release.branch, "Invalid release branch")
+    require(git(root, "rev-parse", f"{head_sha}^{{tree}}") == expected_tree(root, base_sha, release),
+            "Release is not prepared yet or differs from the exact protected render")
     return release
+
+
+def app_pr(pr, repo, actor, release):
+    require(pr["user"]["login"] == actor and pr["user"]["type"] == "Bot",
+            "Release PR must be authored by the configured App")
+    require(not pr["draft"] and pr["base"]["ref"] == "main"
+            and pr["head"]["ref"] == release.branch
+            and pr["base"]["repo"]["full_name"] == repo
+            and pr["head"]["repo"]["full_name"] == repo, "Invalid App release PR")
+
+
+def app_commit(root, repo, head, base, actor):
+    require(SHA.fullmatch(head) and SHA.fullmatch(base), "Expected full commit SHAs")
+    data = gh_api(root, repo, f"commits/{head}")
+    require([parent["sha"] for parent in data["parents"]] == [base],
+            "Expected one prepared App commit on the original protected base")
+    require(all(data.get(key) and data[key]["login"] == actor and data[key]["type"] == "Bot"
+                for key in ("author", "committer")), "Prepared commit must identify the configured App")
+    return data
+
+
+def open_release_pr(plugin, bump, base_sha, actor, user_id, *, root=ROOT):
+    require(SHA.fullmatch(base_sha), "Expected the original dispatch base SHA")
+    require(isinstance(plugin, str) and NAME.fullmatch(plugin), "Invalid PLUGIN")
+    require(re.fullmatch(r"[a-z0-9-]+\[bot\]", actor) and str(user_id).isdigit(), "Invalid App identity")
+    previous = version_field(blob(root, base_sha, f"src/plugins/{plugin}/plugin.yaml"))
+    release = ReleaseBump(plugin, previous, bump_version(previous, bump))
+    repo = repository(root)
+    tree = expected_tree(root, base_sha, release)
+    history = pages(root, repo, f"pulls?state=all&head={quote(repo.split('/')[0] + ':' + release.branch, safe='')}&base=main")
+    history = [gh_api(root, repo, f"pulls/{pr['number']}") for pr in history]
+    prs = [pr for pr in history if pr["state"] == "open" or pr["merged"]]
+    require(len(prs) <= 1, "Conflicting release PRs. Retire the old request explicitly.")
+    remote = git(root, "ls-remote", "--heads", "origin", f"refs/heads/{release.branch}")
+    if prs:
+        pr = prs[0]
+        app_pr(pr, repo, actor, release)
+        head = pr["head"]["sha"]
+        app_commit(root, repo, head, base_sha, actor)
+        branch_creation(root, repo, release.branch, head, actor, pr=pr)
+        git(root, "fetch", "--no-tags", "origin", head)
+        require(git(root, "rev-parse", head + "^{tree}") == tree, "Conflicting release tree")
+        if not pr["merged"]:
+            require(remote.split()[0] == head if remote else False, "Release branch changed or disappeared")
+            require(gh_api(root, repo, "git/ref/heads/main")["object"]["sha"] == base_sha,
+                    "main advanced. Retire this stale request and dispatch a fresh release.")
+            require_unpublished(root, repo, release.tag)
+        return pr["html_url"]
+    require(not remote or all(pr["head"]["sha"] != remote.split()[0] for pr in history),
+            "Closed request branch must be explicitly retired before a fresh dispatch")
+    require_unpublished(root, repo, release.tag)
+    require(gh_api(root, repo, "git/ref/heads/main")["object"]["sha"] == base_sha,
+            "main advanced. Dispatch a fresh request from main.")
+    if remote:
+        head = remote.split()[0]
+        app_commit(root, repo, head, base_sha, actor)
+        git(root, "fetch", "--no-tags", "origin", head)
+        require(git(root, "rev-parse", head + "^{tree}") == tree, "Conflicting release branch")
+    else:
+        head = run(root, "git", "-c", f"user.name={actor}", "-c",
+                   f"user.email={user_id}+{actor}@users.noreply.github.com",
+                   "commit-tree", tree, "-p", base_sha,
+                   input=f"chore({plugin}): release v{release.target_version}\n".encode()).decode().strip()
+        require(gh_api(root, repo, "git/ref/heads/main")["object"]["sha"] == base_sha,
+                "main advanced before push. Dispatch a fresh request.")
+        git(root, "-c", "core.hooksPath=/dev/null", "push", "origin",
+            f"--force-with-lease=refs/heads/{release.branch}:", f"{head}:refs/heads/{release.branch}")
+    require(gh_api(root, repo, "git/ref/heads/main")["object"]["sha"] == base_sha,
+            "main advanced after push. Retire the stale branch before a fresh dispatch.")
+    app_commit(root, repo, head, base_sha, actor)
+    remote = git(root, "ls-remote", "--heads", "origin", f"refs/heads/{release.branch}")
+    require(remote and remote.split()[0] == head, "Release branch changed before opening the PR")
+    branch_creation(root, repo, release.branch, head, actor)
+    require_unpublished(root, repo, release.tag)
+    pr = gh_api(root, repo, "pulls", title=f"chore({plugin}): release v{release.target_version}",
+                head=release.branch, base="main", draft=False,
+                body=f"Release {release.tag}.\n\nProtected base `{base_sha}`. Prepared head `{head}`.\n"
+                     "Review the complete output. One eligible human approval authorizes squash and publication.")
+    app_pr(pr, repo, actor, release)
+    require(pr["head"]["sha"] == head and pr["base"]["sha"] == base_sha
+            and pr["state"] == "open" and not pr["merged"], "PR revision changed while opening")
+    return pr["html_url"]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-sha", required=True)
-    parser.add_argument("--head-sha", required=True)
+    parser.add_argument("--head-sha")
     parser.add_argument("--head-ref")
     parser.add_argument("--check", action="store_true")
-    parser.add_argument("--pr", type=int)
+    parser.add_argument("--plugin")
+    parser.add_argument("--bump", choices=("major", "minor", "patch"))
+    parser.add_argument("--open", action="store_true")
     parser.add_argument("--native-go-version", action="store_true",
                         help="Print the selected runtime's protected-base compiler pin, if any")
     args = parser.parse_args()
     try:
+        if args.open:
+            url = open_release_pr(args.plugin, args.bump, args.base_sha,
+                                  os.environ["RELEASE_APP_BOT"], os.environ["RELEASE_APP_USER_ID"])
+            print(url)
+            if os.environ.get("GITHUB_STEP_SUMMARY"):
+                with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                    summary.write(f"Prepared release PR {url}\n")
+            return
         if args.native_go_version:
-            release = release_request(ROOT, args.base_sha, args.head_sha)
+            if args.plugin:
+                previous = version_field(blob(ROOT, args.base_sha, f"src/plugins/{args.plugin}/plugin.yaml"))
+                release = ReleaseBump(args.plugin, previous, bump_version(previous, args.bump))
+            else:
+                release = release_request(ROOT, args.base_sha, args.head_sha)
             require(args.head_ref is None or args.head_ref == release.branch, "Invalid release branch")
             module = f"src/plugins/{release.plugin}/runtime/go.mod"
             if git(ROOT, "ls-tree", args.base_sha, "--", module):
@@ -262,8 +376,8 @@ def main():
                 from buildkit.native import go_version
                 print(go_version(blob(ROOT, args.base_sha, module).decode()))
             return
-        release = prepare_release(args.base_sha, args.head_sha, args.check, pr_number=args.pr, head_ref=args.head_ref)
-        print(f"Validated {release.tag}" if args.check else f"Prepared {release.tag}. Approve workflows to run if GitHub requires it.")
+        release = prepare_release(args.base_sha, args.head_sha, args.check, head_ref=args.head_ref)
+        print(f"Validated {release.tag}")
     except (ReleaseError, OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
 
