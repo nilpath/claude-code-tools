@@ -53,7 +53,17 @@ def write_copilot_plugin_manifest(plugin_dir: Path, plugin: PluginConfig) -> lis
     }
     paths = {plugin_dir / "plugin.json": manifest}
     if plugin.mcp:
-        paths[plugin_dir / "mcp.json"] = {"mcpServers": plugin.mcp}
+        paths[plugin_dir / "mcp.json"] = {
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+            "mcpServers": {
+                name: (
+                    {**server, "type": "streamable-http"}
+                    if server.get("type") == "http"
+                    else server
+                )
+                for name, server in plugin.mcp.items()
+            },
+        }
     for path, data in paths.items():
         _write_json(path, data)
     return list(paths)
