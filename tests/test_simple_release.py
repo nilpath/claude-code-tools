@@ -873,10 +873,12 @@ def test_runtime_retry_resumes_partial_draft_and_reuses_public_set(repo, runtime
         with pytest.raises(opening.ReleaseError, match="Upload interrupted"):
             release(repo)
     assert gh.releases[tag]["draft"] and len(uploaded) == 2
+    del gh.releases[tag]["body"]
     gh.fail_publish = True
     with pytest.raises(opening.ReleaseError, match="Publication failed"):
         release(repo)
     assert gh.releases[tag]["draft"] and len(uploaded) == 4
+    gh.releases[tag]["body"] = None
     gh.fail_publish = False
     with monkeypatch.context() as patch:
         def inaccessible(*args):
@@ -899,6 +901,21 @@ def test_runtime_retry_resumes_partial_draft_and_reuses_public_set(repo, runtime
     assert gh.writes == writes and len(downloads) == 4
     assert set(gh.releases) == {tag, "nstack/v1.2.4"}
     assert not gh.releases["nstack/v1.2.4"]["draft"]
+
+
+@pytest.mark.parametrize("body", ["edited", " ", False, 0, [], {}])
+def test_runtime_retry_rejects_conflicting_body_before_readiness(repo, runtime_release, body):
+    gh, tag, _, downloads = runtime_release
+    gh.fail_publish = True
+    with pytest.raises(opening.ReleaseError, match="Publication failed"):
+        release(repo)
+    gh.fail_publish = False
+    gh.releases[tag]["body"] = body
+    gh.writes.clear()
+    with pytest.raises(opening.ReleaseError, match="Conflicting runtime release"):
+        release(repo)
+    assert not gh.writes and not downloads
+    assert gh.releases[tag]["draft"] and not gh.pr["merged"]
 
 
 def test_runtime_public_set_keeps_earlier_protected_tag(repo, runtime_release):

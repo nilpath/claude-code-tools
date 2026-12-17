@@ -281,7 +281,7 @@ def reconcile(number, *, base_sha, head_sha, root=ROOT, actor=None, app_token=No
 
             def check_runtime(current):
                 require(current["tag_name"] == current["name"] == tag and current["prerelease"] is True
-                        and current["target_commitish"] == target_sha and not current["body"]
+                        and current["target_commitish"] == target_sha and current.get("body") in (None, "")
                         and (current["draft"] is False or (current["draft"] is True
                                                           and target_sha == identity.base)),
                         f"Conflicting runtime release {tag}")
