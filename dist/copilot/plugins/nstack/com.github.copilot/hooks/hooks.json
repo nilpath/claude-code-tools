@@ -5,7 +5,7 @@
       {
         "type": "command",
         "bash": "\"$CLAUDE_PLUGIN_ROOT/bin/nstack\" config session-start || true",
-        "timeoutSec": 15
+        "timeoutSec": 35
       }
     ],
     "preToolUse": [
@@ -13,7 +13,7 @@
         "type": "command",
         "matcher": "task",
         "bash": "\"$CLAUDE_PLUGIN_ROOT/bin/nstack\" config hook || true",
-        "timeoutSec": 15
+        "timeoutSec": 35
       }
     ],
     "postToolUseFailure": [

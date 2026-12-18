@@ -45,7 +45,7 @@ Installing does not start a workflow. `nstack-flow`, `setup-nstack`, and this he
 
 If cost is the worry, say where the tokens go and how to spend fewer. nstack spends extra tokens on subagents and review panels. Rerun `/nstack:setup-nstack` and pick cheaper models. A role set to `inherit` runs on the chat's model. A shorter panel list runs fewer subagents, one for each entry, within the supported seat limits. Save `/nstack:nstack-flow` for work that needs rigor.
 
-nstack supports Claude Code, GitHub Copilot CLI, and Codex. Native Copilot use inside VS Code is unsupported; Copilot CLI in a VS Code terminal remains CLI usage. The model hook and setup use the bundled native executable; other workflow helpers still need Python 3.11+. Read the installed version's README requirements and limits before diagnosing a failed launch.
+nstack supports Claude Code, GitHub Copilot CLI, and Codex. Native Copilot use inside VS Code is unsupported; Copilot CLI in a VS Code terminal remains CLI usage. The model hook and setup use a verified native executable downloaded on first use; other workflow helpers still need Python 3.11+. Read the installed README's first-use and offline recovery instructions before diagnosing a failed launch.
 
 ## Start a task with `/nstack:nstack-flow`
 

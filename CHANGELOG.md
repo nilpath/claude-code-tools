@@ -2,6 +2,12 @@
 
 Component release notes are generated above the legacy boundary.
 
+## nstack/v0.5.0
+
+### Added
+
+- Verify versioned runtimes on first use (#83) ([3900263](https://github.com/nilpath/nilpath-marketplace/commit/390026304971df16574023eb41da105b64bf51e4))
+
 ## nstack/v0.4.2
 
 ### Added
