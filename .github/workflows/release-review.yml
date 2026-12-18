@@ -17,4 +17,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Wake trusted reconciliation without checking out PR code
-        run: echo "Review state changed. The protected Release workflow will read live state."
+        run: echo "Review state changed. Release publication checks live approval and CI."

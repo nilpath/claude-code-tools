@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -115,6 +116,17 @@ def gh_api(root, repo, path, *, missing=False, method=None, token=None, **fields
     return json.loads(result.stdout) if result.stdout.strip() else None
 
 
+def write_release_summary(text: str) -> None:
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    try:
+        with open(path, "a", encoding="utf-8") as summary:
+            summary.write(text + "\n")
+    except OSError as exc:
+        print(f"warning: could not write release summary: {exc}", file=sys.stderr)
+
+
 def open_release(plugin, bump, root=ROOT):
     require(NAME.fullmatch(plugin), "Invalid PLUGIN")
     require(bump in {"major", "minor", "patch"}, "BUMP must be major, minor or patch")
@@ -126,7 +138,7 @@ def open_release(plugin, bump, root=ROOT):
     repo = repository(root)
     run(root, "gh", "workflow", "run", "release.yml", "--repo", repo, "--ref", "main",
         "-f", f"plugin={plugin}", "-f", f"bump={bump}")
-    return (f"Dispatched Release on main for {plugin} ({bump}). "
+    return (f"Dispatched Prepare release on main for {plugin} ({bump}). "
             f"Find this request at https://github.com/{repo}/actions/workflows/release.yml. "
             "The run summary links its prepared PR. Re-run that run after a failure, not make release.")
 

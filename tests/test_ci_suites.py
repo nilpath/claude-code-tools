@@ -24,6 +24,7 @@ WORKFLOWS = ROOT / ".github/workflows"
     (["src/plugins/git-tools/skills/gh-pr-review/SKILL.md.j2"], {"git-tools", "engineering-workflow"}),
     ([".github/workflows/ci-nstack.yml", "tools/buildkit/tests/test_buildkit.py"], {"nstack", "buildkit"}),
     (["tools/prepare_release.py"], {"buildkit"}),
+    ([".github/workflows/release-readiness.yml", ".github/workflows/release-publish.yml"], {"buildkit"}),
     (["tools/buildkit/src/buildkit/build.py"], SUITES),
     (["src/harnesses/copilot.yaml"], SUITES),
     (["tests/conftest.py"], SUITES),
@@ -125,7 +126,7 @@ def release_pr():
 
 @pytest.fixture
 def run_readiness_reporter():
-    job = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["jobs"]["report"]
+    job = yaml.safe_load((WORKFLOWS / "release-readiness.yml").read_text())["jobs"]["report"]
     run = job["steps"][0]["run"]
     assert run.startswith("python3 - <<'PY'\n")
     assert run.endswith("\nPY\n")
@@ -439,14 +440,19 @@ def test_readiness_surfaces_api_errors(release_pr, run_readiness_reporter, respo
 
 
 def test_readiness_events_permissions_and_release_isolation():
-    workflow = yaml.safe_load((WORKFLOWS / "release.yml").read_text())
+    workflow = yaml.safe_load((WORKFLOWS / "release-readiness.yml").read_text())
+    assert set(workflow[True]) == {"pull_request_target"}
+    assert set(workflow["jobs"]) == {"report"}
     events = workflow[True]["pull_request_target"]
     assert events == {
         "branches": ["main"],
-        "types": ["opened", "synchronize", "reopened", "edited", "closed"],
+        "types": ["opened", "synchronize", "reopened", "edited"],
     }
     report = workflow["jobs"]["report"]
-    assert report["if"] == "github.event_name == 'pull_request_target' && github.event.action != 'closed'"
+    assert report["if"] == (
+        "github.event.pull_request.user.login != vars.RELEASE_APP_BOT || "
+        "!startsWith(github.event.pull_request.head.ref, 'release/')"
+    )
     assert report["permissions"] == {"pull-requests": "read", "statuses": "write"}
     assert len(report["steps"]) == 1
     assert set(report["steps"][0]) == {"name", "env", "run"}
@@ -461,8 +467,18 @@ def test_readiness_events_permissions_and_release_isolation():
         "group": "release-report-${{ github.event.pull_request.number }}",
         "cancel-in-progress": False,
     }
-    assert "prepare" not in workflow["jobs"]
-    assert "tag" not in workflow["jobs"]
+
+
+def test_release_publication_handles_both_completion_orders_and_merged_recovery():
+    workflow = yaml.safe_load((WORKFLOWS / "release-publish.yml").read_text())
+    sources = [yaml.safe_load((WORKFLOWS / path).read_text())["name"] for path in ("ci.yml", "release-review.yml")]
+    assert workflow[True] == {
+        "workflow_run": {"workflows": sources, "types": ["completed"], "branches": ["release/**"]},
+        "pull_request_target": {"branches": ["main"], "types": ["closed"]},
+    }
+    assert set(workflow["jobs"]) == {"resolve", "reconcile"}
+    assert "github.event.workflow_run.head_branch" in workflow["run-name"]
+    assert "github.event.pull_request.number" in workflow["run-name"]
     reconcile = workflow["jobs"]["reconcile"]
     assert reconcile["concurrency"] == {
         "group": "release-pr-${{ needs.resolve.outputs.pr }}", "cancel-in-progress": False,
@@ -473,7 +489,10 @@ def test_readiness_events_permissions_and_release_isolation():
 
 
 def test_app_jobs_only_check_out_protected_code_without_candidate_caches_or_artifacts():
-    jobs = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["jobs"]
+    prepare = yaml.safe_load((WORKFLOWS / "release.yml").read_text())
+    assert set(prepare[True]) == {"workflow_dispatch"}
+    assert set(prepare["jobs"]) == {"open_release_pr"}
+    jobs = prepare["jobs"] | yaml.safe_load((WORKFLOWS / "release-publish.yml").read_text())["jobs"]
     assert jobs["resolve"]["permissions"] == {"contents": "read", "pull-requests": "read", "actions": "read"}
     for name in ("open_release_pr", "reconcile"):
         job = jobs[name]
@@ -522,7 +541,7 @@ def test_app_jobs_only_check_out_protected_code_without_candidate_caches_or_arti
 def test_release_resolver_job_filters_irrelevant_wakes_before_runner_start(
     event_name, source_event, branch, repo, merged, expected,
 ):
-    expression = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["jobs"]["resolve"]["if"]
+    expression = yaml.safe_load((WORKFLOWS / "release-publish.yml").read_text())["jobs"]["resolve"]["if"]
     github = SimpleNamespace(
         event_name=event_name, repository="owner/repo",
         event=SimpleNamespace(

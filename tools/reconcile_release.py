@@ -10,7 +10,7 @@ from pathlib import Path
 import time
 from urllib.parse import quote
 
-from open_release import ROOT, SHA, ReleaseError, gh_api, git, repository, require
+from open_release import ROOT, SHA, ReleaseError, gh_api, git, repository, require, write_release_summary
 from prepare_release import (
     app_commit, app_pr, branch_creation, pages, release_request, require_unpublished, timestamp, verify_tree,
 )
@@ -323,13 +323,17 @@ def main():
             if result:
                 with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                     output.writelines(f"{key}={value}\n" for key, value in result.items())
+            else:
+                write_release_summary("### No matching release")
             print(json.dumps(result or {"decision": "no release"}))
         else:
             require(args.pr is not None, "A release PR identity is required")
             print(reconcile(args.pr, base_sha=args.base_sha, head_sha=args.head_sha))
     except Waiting as exc:
+        write_release_summary(f"### Waiting · PR #{args.pr}\n\n{exc}")
         print(json.dumps({"pr": args.pr, "decision": "waiting", "reason": str(exc)}))
     except (ReleaseError, OSError, ValueError, KeyError, TypeError) as exc:
+        write_release_summary("### Failed\n\nInspect the failed step before retrying. Do not start a new release.")
         parser.exit(1, f"{exc}\nNo approval is inferred from a merge. Re-run this job by PR identity after resolving it.\n")
 
 
