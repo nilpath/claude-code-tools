@@ -2,6 +2,17 @@
 
 Component release notes are generated above the legacy boundary.
 
+## nstack/v0.4.2
+
+### Added
+
+- Publish nstack runtimes before squash (#81) ([09be26e](https://github.com/nilpath/nilpath-marketplace/commit/09be26e517aea89440ade171cb81d2e97c29b278))
+
+
+### Fixed
+
+- Emit the Copilot plugin MCP schema and HTTP transport (#61) ([e91ea20](https://github.com/nilpath/nilpath-marketplace/commit/e91ea2054f41a0674cfff83dfab08b24e6a31f2f))
+
 ## engineering-workflow/v0.8.3
 
 ### Added
