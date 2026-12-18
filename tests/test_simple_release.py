@@ -23,6 +23,11 @@ from native_fixture import add_runtime
 IDENTITIES = {}
 
 
+@pytest.fixture(autouse=True)
+def isolate_release_summaries(monkeypatch):
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+
 def command(root, *args):
     return subprocess.check_output(args, cwd=root, text=True).strip()
 
@@ -351,7 +356,7 @@ def test_open_dispatches_main_without_changing_checkout(repo, monkeypatch):
     before = command(repo, "git", "status", "--porcelain")
     index = (repo / ".git/index").read_bytes()
     head = command(repo, "git", "rev-parse", "HEAD")
-    assert "Dispatched Release on main for alpha (patch)" in opening.open_release("alpha", "patch", repo)
+    assert "Dispatched Prepare release on main for alpha (patch)" in opening.open_release("alpha", "patch", repo)
     assert command(repo, "git", "status", "--porcelain") == before
     assert (repo / ".git/index").read_bytes() == index
     assert command(repo, "git", "rev-parse", "HEAD") == head
@@ -888,7 +893,9 @@ def interrupted_upload(repo, runtime_release, monkeypatch):
     return runtime_release
 
 
-def test_rerun_replaces_only_the_empty_starter(repo, interrupted_upload):
+def test_rerun_replaces_only_the_empty_starter(repo, interrupted_upload, monkeypatch, tmp_path):
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     gh, tag, uploaded, downloads = interrupted_upload
     draft = gh.releases[tag]
     original = deepcopy(draft["assets"][0])
@@ -896,6 +903,8 @@ def test_rerun_replaces_only_the_empty_starter(repo, interrupted_upload):
     assert gh.writes == [("releases/assets/5021", {}), ("releases/90", {"draft": False})]
     assert draft["assets"][0] == original
     assert len(uploaded) == len(downloads) == 4 and not draft["draft"]
+    assert "Published and verified" in summary.read_text()
+    assert "4 runtime downloads verified" in summary.read_text()
 
 
 @pytest.mark.parametrize("change", [
@@ -979,7 +988,9 @@ def test_cleanup_rechecks_draft_before_upload(repo, interrupted_upload):
     assert gh.writes == [("releases/assets/5021", {})] and len(uploaded) == 1 and not downloads
 
 
-def test_runtime_retry_resumes_partial_draft_and_rechecks_public_assets(repo, runtime_release, monkeypatch):
+def test_runtime_retry_resumes_partial_draft_and_rechecks_public_assets(repo, runtime_release, monkeypatch, tmp_path):
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     gh, tag, uploaded, downloads = runtime_release
     gh.reviews = []
     with pytest.raises(reconciling.Waiting):
@@ -1013,9 +1024,11 @@ def test_runtime_retry_resumes_partial_draft_and_rechecks_public_assets(repo, ru
             release(repo)
     assert set(gh.releases) == set(gh.tags) == {tag}
     assert not gh.releases[tag]["draft"]
+    assert not summary.exists()
     writes = list(gh.writes)
     release(repo)
     release(repo)
+    assert summary.read_text().count("Verified existing release") == 2
     assert gh.writes == writes and len(downloads) == 8 and len(set(downloads)) == 4
 
 
@@ -1197,7 +1210,9 @@ def test_tag_rejects_latest_main_and_changed_reviewed_tree(repo, monkeypatch):
 
 
 @pytest.mark.parametrize("order", ["review-first", "ci-first"])
-def test_last_eligible_event_releases_once_without_a_waiting_runner(repo, monkeypatch, order):
+def test_last_eligible_event_releases_once_without_a_waiting_runner(repo, monkeypatch, order, tmp_path):
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     base, head, gh = prepared(monkeypatch, repo)
     gh.writes.clear()
     if order == "review-first":
@@ -1215,7 +1230,14 @@ def test_last_eligible_event_releases_once_without_a_waiting_runner(repo, monkey
     assert gh.tags["alpha/v1.2.4"]["object"]["sha"] == merge
     assert gh.releases["alpha/v1.2.4"]["draft"] is False
     effects = deepcopy(gh.writes)
+    assert "Published and verified" in summary.read_text()
+    assert "https://github.com/nilpath/test/releases/tag/alpha/v1.2.4" in summary.read_text()
+    assert merge in summary.read_text()
+    assert "runtime downloads" not in summary.read_text()
+    summary.unlink()
     assert release(repo) == "https://example.test/draft"
+    assert "Verified existing release" in summary.read_text()
+    assert "Published and verified" not in summary.read_text()
     assert gh.writes == effects
     assert [path for path, _ in gh.writes] == [
         f"statuses/{head}", "pulls/7/merge", "git/refs", "releases", "releases/90",
@@ -1844,7 +1866,9 @@ def test_existing_release_draft_prevents_branch_or_pr_creation(repo, monkeypatch
 
 
 @pytest.mark.parametrize("merged", [False, True])
-def test_reconcile_cli_only_waits_successfully_before_squash(repo, monkeypatch, capsys, merged):
+def test_reconcile_cli_only_waits_successfully_before_squash(repo, monkeypatch, capsys, merged, tmp_path):
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     if merged:
         base, head, _, gh = merged_release(repo, monkeypatch)
     else:
@@ -1863,12 +1887,22 @@ def test_reconcile_cli_only_waits_successfully_before_squash(repo, monkeypatch, 
             reconciling.main()
         assert failure.value.code == 1
         assert "already squashed but publication is blocked" in capsys.readouterr().err
+        assert "Failed" in summary.read_text()
     else:
         reconciling.main()
+        assert "Waiting for an eligible human approval of the final push" in summary.read_text()
         assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {
             "pr": 7, "decision": "waiting", "reason": "Waiting for an eligible human approval of the final push",
         }
     assert gh.writes == []
+
+
+def test_summary_is_optional_and_warns_on_write_failure(monkeypatch, tmp_path, capsys):
+    opening.write_release_summary("Waiting")
+    assert not capsys.readouterr().err
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path))
+    opening.write_release_summary("Published and verified")
+    assert "warning" in capsys.readouterr().err
 
 
 def test_release_draft_race_is_rejected_before_pr_creation(repo, monkeypatch):

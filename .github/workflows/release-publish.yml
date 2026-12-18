@@ -1,0 +1,127 @@
+name: Release publication
+run-name: >-
+  ${{ github.event_name == 'workflow_run' &&
+      format('{0} finished · {1}',
+        github.event.workflow_run.name == 'CI' && 'CI' || 'Review',
+        github.event.workflow_run.head_branch) ||
+      format('{0} · PR #{1}',
+        !github.event.pull_request.merged && 'Closed without merge' ||
+        startsWith(github.event.pull_request.head.ref, 'release/') && 'Check after merge' || 'Ordinary PR merged',
+        github.event.pull_request.number) }}
+
+on:
+  workflow_run:
+    workflows: [CI, Release review]
+    types: [completed]
+    branches: ['release/**']
+  pull_request_target:
+    branches: [main]
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    if: >-
+      (github.event_name == 'workflow_run' &&
+      (github.event.workflow_run.event == 'pull_request' ||
+      github.event.workflow_run.event == 'pull_request_review') &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'release/')) ||
+      (github.event_name == 'pull_request_target' &&
+      github.event.action == 'closed' && github.event.pull_request.merged == true &&
+      startsWith(github.event.pull_request.head.ref, 'release/') &&
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      pr: ${{ steps.resolve.outputs.pr }}
+      base: ${{ steps.resolve.outputs.base }}
+      head: ${{ steps.resolve.outputs.head }}
+      merged: ${{ steps.resolve.outputs.merged }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve the live release identity from a trusted hint
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_APP_BOT: ${{ vars.RELEASE_APP_BOT }}
+        run: python3 tools/reconcile_release.py --resolve-event
+
+  reconcile:
+    needs: resolve
+    if: needs.resolve.outputs.pr != ''
+    runs-on: ubuntu-latest
+    environment: release
+    concurrency:
+      group: release-pr-${{ needs.resolve.outputs.pr }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: read
+      actions: read
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BASE_SHA: ${{ needs.resolve.outputs.base }}
+      HEAD_SHA: ${{ needs.resolve.outputs.head }}
+      RELEASE_APP_BOT: ${{ vars.RELEASE_APP_BOT }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.base }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.12.23"
+          python-version: "3.11"
+          enable-cache: false
+      - name: Install protected-base dependencies
+        run: make install VENV="$RUNNER_TEMP/nilpath-release"
+      - name: Select only the protected plugin's compiler
+        id: native
+        run: |
+          git fetch --no-tags origin "$HEAD_SHA"
+          version=$("$RUNNER_TEMP/nilpath-release/bin/python" tools/prepare_release.py \
+            --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --native-go-version)
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v6.0.0
+        if: steps.native.outputs.version != ''
+        with:
+          go-version: ${{ steps.native.outputs.version }}
+          cache: false
+      - uses: actions/create-github-app-token@v2
+        if: needs.resolve.outputs.merged != 'true'
+        id: app
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Verify approval and CI, squash, then publish the plugin and verify its assets
+        env:
+          RELEASE_APP_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          PR_NUMBER: ${{ needs.resolve.outputs.pr }}
+        run: |
+          test -z "$RELEASE_APP_TOKEN" || test "$RELEASE_APP_BOT" = "$APP_SLUG[bot]"
+          export PATH="$RUNNER_TEMP/nilpath-release/bin:$PATH"
+          export PYTHONUNBUFFERED=1
+          "$RUNNER_TEMP/nilpath-release/bin/python" tools/reconcile_release.py \
+            --pr "$PR_NUMBER" --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA"

@@ -1,6 +1,6 @@
 # Release a plugin
 
-Merge ordinary source changes first. Then run `make release` to start the Release
+Merge ordinary source changes first. Then run `make release` to start the **Prepare release**
 workflow on `main`. A GitHub App that you set up once opens a non-draft PR with
 the version bump, changelog, and generated files. Review and approve the PR.
 After CI passes and the approved tree matches a trusted rebuild, the App
@@ -72,7 +72,7 @@ The generated-file guard covers `dist/`, `.claude-plugin/marketplace.json`,
 `.agents/plugins/marketplace.json`, and `.github/plugin/marketplace.json`.
 It rejects additions, deletions, renames, content changes, and mode changes.
 
-The Release workflow also reports an optional `release-ready` commit status for
+The **PR readiness** workflow reports the `release-ready` commit status for
 ordinary PR heads, including fork heads. It reads the live PR base, head, branch,
 and changed-file count, then reads every file page and both sides of renames.
 It posts success only for an open PR targeting `main` whose head matches the
@@ -127,7 +127,7 @@ permission to run workflows here, to start `release.yml` on `main` and prints a
 link to the workflow's runs. It never pushes a branch or changes your current
 branch, index, or uncommitted files.
 
-1. Open your request's run from that link. Its summary links the release PR.
+1. Open **Prepare release** and find your plugin and bump. Its summary links the release PR.
 2. Inspect the PR's version, changelog, current-version README fields, and
    installation files for each client.
 3. Approve the PR's latest commit, before or after CI finishes. Do not merge the
@@ -136,6 +136,27 @@ branch, index, or uncommitted files.
 4. After the App squash-merges the PR, inspect the squash commit, the
    `<plugin>/v<version>` tag, and the published release. Do not publish other
    draft releases by hand.
+
+### Follow a release in Actions
+
+**PR readiness** checks ordinary PRs. It skips the App's release PRs because only
+**Release publication** can report `release-ready` for a prepared release.
+**Release review** signals a submitted, edited, or dismissed review. A green
+signal does not mean the reviewer approved the release.
+
+Filter Actions by **Release publication**. The title says what triggered the
+run. Open its summary to see what the run did.
+
+| Run title | What to look for |
+|---|---|
+| `CI finished · release/nstack-v0.5.0` | **Waiting** names the missing requirement. No retry is needed while waiting for approval. |
+| `Review finished · release/nstack-v0.5.0` | **Published and verified** links the release and identifies the squash commit. |
+| `Check after merge · PR #84` | **Verified existing release** confirms the release was already public. If publication stopped after squash, this run can finish it instead. |
+
+CI and review can finish in either order. Both trigger the same checks on
+`release/**` branches. The merge also triggers a check so recovery works even
+if the earlier run stopped. A green run can mean **Waiting**. On failure,
+inspect the failed step and follow the recovery instructions below.
 
 Only a human with the **Maintain** or **Admin** repository role can approve a
 release. The workflow checks GitHub's `role_name` directly. Write, custom roles,
@@ -183,7 +204,7 @@ uploaded SHA-256 digests to match the trusted rebuild before publishing. The
 launcher downloads from `releases/download/nstack/v<version>/nstack-<target>`.
 Each version gets its own files even if their bytes match a previous version.
 
-Look for four `verified` records in the Release job log, each with an anonymous
+Look for four `verified` records in the **Release publication** job log, each with an anonymous
 download URL and SHA-256. The job retries download failures for up to 60 seconds
 per asset. A digest mismatch fails immediately. Re-run the failed job, not
 `make release`. It uploads only missing files to a matching draft. Published

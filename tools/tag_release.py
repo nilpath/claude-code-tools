@@ -10,7 +10,7 @@ import subprocess
 import time
 from urllib.parse import quote
 
-from open_release import ROOT, SHA, ReleaseError, blob, gh_api, git, repository, require
+from open_release import ROOT, SHA, ReleaseError, blob, gh_api, git, repository, require, write_release_summary
 from prepare_release import changelog_offset, pages, release_request
 
 
@@ -170,6 +170,7 @@ def tag_release(pr_number, merge_sha, *, artifacts: dict[str, bytes], resume=Fal
         require(current["draft"] and current["assets"] == found["assets"], "Release draft changed")
         gh_api(root, repo, asset_path, method="DELETE")
 
+    published = False
     if found["draft"]:
         current, missing = read_release()
         if starter is not None:
@@ -186,6 +187,7 @@ def tag_release(pr_number, merge_sha, *, artifacts: dict[str, bytes], resume=Fal
         require(not remaining, "Incomplete draft. Re-run this release job.")
         if current["draft"]:
             gh_api(root, repo, path, method="PATCH", draft=False)
+            published = True
 
     def public_release():
         verify_tag(gh_api(root, repo, tag_path))
@@ -200,4 +202,12 @@ def tag_release(pr_number, merge_sha, *, artifacts: dict[str, bytes], resume=Fal
         print(json.dumps({"pr": pr_number, "url": url, "sha256": pins[target], "decision": "verified"}))
     if names:
         public_release()
+    outcome = "Published and verified" if published else "Verified existing release"
+    summary = (
+        f"### {outcome} · PR #{pr_number}\n\n"
+        f"[{release.tag}](https://github.com/{repo}/releases/tag/{release.tag}) · Squash `{merge_sha}`"
+    )
+    if names:
+        summary += f"\n\n{len(names)} runtime downloads verified."
+    write_release_summary(summary)
     return found["html_url"]

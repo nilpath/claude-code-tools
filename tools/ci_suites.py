@@ -24,7 +24,8 @@ def affected(paths):
         elif (path.startswith(("tools/buildkit/tests/", "tests/fixtures/native/", ".release/"))
               or path in {"tools/open_release.py", "tools/prepare_release.py", "tools/tag_release.py",
                           "tests/test_simple_release.py", "tests/native_fixture.py", "cliff.toml",
-                          ".github/workflows/release.yml", ".github/workflows/ci-exact-release.yml"}):
+                          ".github/workflows/release.yml", ".github/workflows/release-readiness.yml",
+                          ".github/workflows/release-publish.yml", ".github/workflows/ci-exact-release.yml"}):
             owner = "buildkit"
         elif path.startswith(".github/workflows/ci-") and path.endswith(".yml"):
             owner = parts[-1].removeprefix("ci-").removesuffix(".yml")
