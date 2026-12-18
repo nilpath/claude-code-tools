@@ -65,7 +65,7 @@ esac
             [(root or native_plugin_dir(client)) / "bin/nstack", "config", command],
             cwd=tmp_path, env={"HOME": str(tmp_path), "XDG_CACHE_HOME": str(cache),
                                "PATH": f"{tmp_path}:{os.defpath}", "MODE": mode},
-            input=payload, capture_output=True, text=True, timeout=15,
+            input=payload, capture_output=True, text=True, timeout=35,
         )
 
     return run, binary, url, tmp_path / "calls"
@@ -79,7 +79,7 @@ def test_first_session_and_offline_reuse(bootstrap):
     assert binary.stat().st_mode & 0o777 == 0o700
     for client in ("claude", "copilot", "codex"):
         assert json.loads(run("status", client, "offline").stdout)["client"] == client
-    assert calls.read_text().splitlines() == [f"4 {url}"]
+    assert calls.read_text().splitlines() == [f"30 {url}"]
 
 
 def test_mid_session_update_and_rollback_with_identical_bytes(bootstrap, tmp_path):
@@ -97,7 +97,10 @@ def test_mid_session_update_and_rollback_with_identical_bytes(bootstrap, tmp_pat
     assert json.loads(run("status", mode="offline").stdout)["nstack_version"] == VERSION
     assert len(list(binary.parent.iterdir())) == 2
     new_url = url.replace(f"/v{VERSION}/", "/v99.1.2/")
-    assert calls.read_text().splitlines() == [f"4 {url}", f"4 {new_url}", f"4 {new_url}"]
+    first, second, retry = calls.read_text().splitlines()
+    assert first == f"30 {url}" and second == f"30 {new_url}"
+    timeout, target = retry.split()
+    assert target == new_url and 0 < int(timeout) <= 29
 
 
 def test_failed_cold_start_and_direct_retry(bootstrap):
@@ -106,14 +109,38 @@ def test_failed_cold_start_and_direct_retry(bootstrap):
         result = run(command, mode="offline")
         assert result.returncode and not result.stdout
         assert url in result.stderr and str(binary) in result.stderr and "config status" in result.stderr
-    assert calls.read_text().splitlines() == [f"4 {url}"] * 4
+    failed = calls.read_text().splitlines()
+    assert failed[::2] == [f"30 {url}"] * 2
+    assert all(0 < int(line.split()[0]) <= 29 for line in failed[1::2])
     assert "SHA-256 mismatch" in run("status", mode="corrupt").stderr
     assert not list(binary.parent.iterdir())
     assert run("status").returncode == 0
     binary.write_bytes(b"#!/bin/sh\necho unexpected\n")
     assert not run("post-tool-failure").stdout
     assert json.loads(run("status").stdout)["client"] == "copilot"
-    assert calls.read_text().splitlines() == [f"4 {url}"] * 4 + [f"29 {url}"] * 3
+    assert calls.read_text().splitlines() == failed + [f"30 {url}"] * 3
+
+
+@pytest.mark.parametrize("elapsed", [12, 30])
+def test_retry_shares_download_budget(bootstrap, tmp_path, elapsed):
+    run, _, url, calls = bootstrap
+    clock = tmp_path / "date"
+    clock.write_text(f"""#!/bin/sh
+if [ -f paused ]; then echo {100 + elapsed + 1}
+elif [ -f calls ]; then echo {100 + elapsed}
+else echo 100
+fi
+""")
+    clock.chmod(0o700)
+    pause = tmp_path / "sleep"
+    pause.write_text('#!/bin/sh\ntest "$1" = 1 && touch paused\n')
+    pause.chmod(0o700)
+    assert run("status", mode="offline").returncode
+    expected = [f"30 {url}"]
+    if elapsed == 12:
+        expected.append(f"16 {url}")
+    assert calls.read_text().splitlines() == expected
+    assert (tmp_path / "paused").exists() == (elapsed == 12)
 
 
 def test_unsafe_cache_paths_never_fetch(bootstrap, tmp_path):

@@ -119,9 +119,11 @@ This is guidance, not an enforced pause or cancellation. It does not cancel inde
 Start a session online or run `"<installed plugin directory>/bin/nstack" config status`.
 The launcher uses `curl` to download only the macOS or Linux executable for your
 CPU (arm64 or amd64) from the installed version's `nstack/v<version>` release.
-Session startup and the subagent pre-tool hook allow two four-second attempts
-with a one-second pause. Direct commands allow two 29-second attempts with the
-same pause. The failure hook never downloads. A direct retry does not grant hook trust.
+Session startup, the subagent pre-tool hook and direct commands each allow
+30 seconds total for the download. The first attempt can use the full budget.
+After an early failure, the launcher waits one second and retries once within
+the remaining time. Downloading hooks have a 35-second outer timeout. The
+failure hook never downloads. A direct retry does not grant hook trust.
 
 If a plugin update takes effect mid-session, the next subagent launch can
 fetch that version. Reload clients that still point to the previous installation.

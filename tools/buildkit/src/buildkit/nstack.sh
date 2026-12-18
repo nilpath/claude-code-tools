@@ -54,8 +54,7 @@ matches() {
     esac
     case "${1-} ${2-}" in
         "config post-tool-failure") timeout=0 ;;
-        "config session-start"|"config hook") timeout=4 ;;
-        *) timeout=29 ;;
+        *) timeout=30 ;;
     esac
     uid=$(id -u)
     parent=$cache
@@ -97,13 +96,20 @@ matches() {
     tmp=$(mktemp "$cache/.download.XXXXXXXX") || fail "Cannot stage download"
     trap 'rm -f "$tmp"' EXIT
     trap 'exit 1' HUP INT TERM
+    start=$(date +%s)
     for attempt in 1 2; do
         if curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
             --max-time "$timeout" --output "$tmp" "$url"; then
             break
         fi
         [ "$attempt" = 1 ] || fail "Runtime download failed"
+        now=$(date +%s)
+        [ "$now" -ge "$start" ] && [ "$now" -lt "$((start + timeout - 2))" ] || fail "Runtime download failed"
         sleep 1
+        # Reserve one second for the clock's whole-second precision.
+        now=$(date +%s)
+        timeout=$((start + timeout - now - 1))
+        [ "$now" -gt "$start" ] && [ "$timeout" -gt 0 ] || fail "Runtime download timed out"
     done
     [ -f "$tmp" ] && [ ! -L "$tmp" ] && matches "$tmp" || fail "Runtime SHA-256 mismatch"
     chmod 700 "$tmp" && [ -x "$tmp" ] && mv -f "$tmp" "$binary" || fail "Cannot install executable runtime"

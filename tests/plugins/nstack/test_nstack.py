@@ -157,10 +157,12 @@ def test_hooks_run_the_script_at_launch_and_session_start(harness):
     if harness == "copilot":
         (launch,) = hooks["preToolUse"]
         (start,) = hooks["sessionStart"]
+        assert launch["timeoutSec"] == start["timeoutSec"] == 35
         assert (launch["matcher"], launch["bash"]) == ("task", hook_command(harness, "hook"))
         assert start["bash"] == hook_command(harness, "session-start")
     else:
         (group,) = hooks["PreToolUse"]
+        assert group["hooks"][0]["timeout"] == hooks["SessionStart"][0]["hooks"][0]["timeout"] == 35
         assert group["matcher"] == ("Agent" if harness == "claude" else "spawn_agent")
         assert group["hooks"][0]["command"] == hook_command(harness, "hook")
         assert hooks["SessionStart"][0]["hooks"][0]["command"] == hook_command(harness, "session-start")
