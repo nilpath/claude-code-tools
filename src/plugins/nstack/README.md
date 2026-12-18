@@ -114,9 +114,38 @@ Choosing configuration review does not authorize persistence or retry. A changed
 Manually changing the next task's `model` is not a one-off bypass; the pre-hook overwrites it. Agents without `ask_user` return a blocked recovery request to their coordinator.
 This is guidance, not an enforced pause or cancellation. It does not cancel independent running tasks or recover automatically. Claude Code and Codex have no new post-failure handling.
 
+## First use and offline recovery
+
+Start a session online or run `"<installed plugin directory>/bin/nstack" config status`.
+The launcher uses `curl` to download only the macOS or Linux executable for your
+CPU (arm64 or amd64) from the installed version's `nstack/v<version>` release.
+Session startup and the subagent pre-tool hook allow two four-second attempts
+with a one-second pause. Direct commands allow two 29-second attempts with the
+same pause. The failure hook never downloads. A direct retry does not grant hook trust.
+
+If a plugin update takes effect mid-session, the next subagent launch can
+fetch that version. Reload clients that still point to the previous installation.
+Each version downloads separately even when its bytes are identical. A cached
+older version works offline after rollback, but never substitutes for a missing
+new version. A 404 just after an update can mean publication is still underway.
+Retry `config status` once the release is public.
+
+Every launch checks the file against the SHA-256 in the installed launcher
+using `sha256sum` or `shasum`. All three clients can reuse the same bytes offline
+at `${XDG_CACHE_HOME:-$HOME/.cache}/nstack/v<version>-<sha256>`. Choose an absolute,
+user-owned cache base that allows execution and isn't writable by others.
+The plugin directory can be read-only.
+
+If startup fails, run `config status` through the launcher to see the asset URL
+and cache path on stderr. To preseed an offline host, transfer the asset from
+that URL, verify its SHA-256 against the digest suffix of the filename, then install it
+as a regular file with mode `700` in your private `nstack` directory (also
+`700`). Don't use symlinks. Retry `config status`. To evict a runtime, remove
+only that digest file; clients using it will need another download or preseed.
+
 ## Requirements and limits
 
-- The model hook and the `bin/nstack` commands in the helper table use a bundled executable selected by POSIX `sh` and `uname`. Neither Python nor Go is required for these commands. Before resuming a saved plan that calls `fetch_nstack_trunk.py`, update its command using the [installed fetch reference](skills/nstack-flow/references/fetch-nstack-trunk.md).
+- The model hook and the `bin/nstack` commands use POSIX `sh`, standard system tools (`uname`, `id`, `stat`) and the verified runtime above. Neither Python nor Go is required for these commands. Before resuming a saved plan that calls `fetch_nstack_trunk.py`, update its command using the [installed fetch reference](skills/nstack-flow/references/fetch-nstack-trunk.md).
 - The orchestration helper supports Linux and macOS only. Other platforms stop before store mutation or PID liveness checks.
 - `git`, an authenticated `gh` CLI for GitHub operations, and optional `origin` for the existing orchestration forge path. The unchanged Bash worktree audit also uses `jq`, `rg`, Unix utilities and its existing platform-specific metadata probes.
 - **Codex:** trust nstack's plugin hook once with `/hooks`. Until then, nstack agents reply that the hook did not run, and delegation stops.

@@ -8,7 +8,7 @@ import subprocess
 
 import pytest
 
-from .native_preview import native_plugin_dir
+from .native_preview import native_plugin_dir, seed_runtime
 
 
 pytestmark = pytest.mark.native_compiler
@@ -25,6 +25,7 @@ EXPLICIT = ["--owner", "owner", "--repo", "repo", "--pr", "42"]
 def tools(tmp_path):
     tools = tmp_path / "os tools"
     tools.mkdir()
+    seed_runtime(tmp_path, tools)
     (tools / "uname").symlink_to(shutil.which("uname"))
     return tools
 

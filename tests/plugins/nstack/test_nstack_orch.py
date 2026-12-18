@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 import pytest
-from .native_preview import native_plugin_dir
+from .native_preview import native_plugin_dir, seed_runtime
 
 pytestmark = pytest.mark.native_compiler
 UNAME = shutil.which("uname")
@@ -32,6 +32,7 @@ def run_cli(tmp_path, argv, env=None):
     search = env.pop("PATH", os.environ["PATH"])
     tools = tmp_path / "cli-tools"
     tools.mkdir(exist_ok=True)
+    seed_runtime(tmp_path, tools)
     for name in ("uname", "git", "gh", "origin"):
         link = tools / name
         link.unlink(missing_ok=True)
@@ -156,6 +157,7 @@ def test_displaced_process_cannot_release_successors_lock(store, tmp_path):
     bin_dir = tmp_path / "blocking-tools"
     bin_dir.mkdir()
     (bin_dir / "uname").symlink_to(UNAME)
+    seed_runtime(tmp_path, bin_dir)
     git = bin_dir / "git"
     git.write_text(
         '#!/bin/sh\n'

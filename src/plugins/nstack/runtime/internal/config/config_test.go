@@ -61,9 +61,9 @@ func TestJSONDiagnosticsCountCharacters(t *testing.T) {
 }
 
 func TestHookReadErrorsKeepFailurePolicies(t *testing.T) {
+	t.Setenv("NSTACK_PLUGIN_ROOT", t.TempDir())
 	for _, cmd := range []string{"hook", "session-start", "post-tool-failure"} {
 		t.Run(cmd, func(t *testing.T) {
-			// A Go test binary is outside an installed plugin tree.
 			var out, diagnostic strings.Builder
 			status := Run([]string{cmd}, strings.NewReader(`{}`), &out, &diagnostic)
 			if cmd == "post-tool-failure" {

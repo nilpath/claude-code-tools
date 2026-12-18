@@ -15,7 +15,7 @@ import pytest
 import yaml
 
 from paths import ROOT, RENDERED_ROOT
-from .native_preview import native_plugin_dir
+from .native_preview import native_plugin_dir, seed_runtime
 
 HARNESSES = ("claude", "copilot", "codex")
 VERSION = yaml.safe_load((ROOT / "src" / "plugins" / "nstack" / "plugin.yaml").read_text())["version"]
@@ -211,6 +211,7 @@ def test_rendered_copilot_failure_command_delivers_json_and_preserves_errors(tmp
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "uname").symlink_to(shutil.which("uname"))
+    seed_runtime(tmp_path / "home", bin_dir)
     env["PATH"] = str(bin_dir)
     env["CLAUDE_PLUGIN_ROOT"] = str(root)
     env["HOME"] = str(tmp_path / "home")
@@ -529,6 +530,7 @@ def test_generated_store_runs_without_interpreters(harness, tmp_path):
     tools = tmp_path / "os tools"
     tools.mkdir()
     (tools / "uname").symlink_to(shutil.which("uname"))
+    seed_runtime(tmp_path, tools)
     store = tmp_path / "store"
 
     def run(*args):
@@ -561,6 +563,7 @@ def test_generated_store_runs_without_interpreters(harness, tmp_path):
 def test_role_catalog_matches_the_skills(harness, tmp_path):
     root = native_plugin_dir(harness)
     helper = root / "bin/nstack"
+    seed_runtime(tmp_path)
     proc = subprocess.run(
         [str(helper), "config", "roles"],
         capture_output=True, text=True, check=True, env={"PATH": os.defpath, "HOME": str(tmp_path)},

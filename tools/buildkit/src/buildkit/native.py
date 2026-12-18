@@ -14,12 +14,10 @@ import tempfile
 NATIVE_TARGETS = ("darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64")
 
 
-def runtime_pins(artifacts: dict[str, bytes]) -> tuple[str, dict[str, str]]:
+def runtime_pins(artifacts: dict[str, bytes]) -> dict[str, str]:
     if artifacts.keys() != set(NATIVE_TARGETS) or not all(artifacts.values()):
         raise ValueError("Expected one nonempty runtime for every native target")
-    pins = {target: sha256(artifacts[target]).hexdigest() for target in sorted(artifacts)}
-    records = "".join(f"{target} {digest}\n" for target, digest in pins.items())
-    return sha256(records.encode("ascii")).hexdigest(), pins
+    return {target: sha256(artifacts[target]).hexdigest() for target in sorted(artifacts)}
 
 
 def go_version(module: str) -> str:
@@ -79,15 +77,15 @@ def compile_native(runtime: Path, schedules: dict[str, str]) -> dict[str, bytes]
         return artifacts
 
 
-def install_native(artifacts: dict[str, bytes], plugin_dir: Path) -> list[Path]:
+def install_native(artifacts: dict[str, bytes], plugin_dir: Path, version: str) -> list[Path]:
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise ValueError("Expected a numeric plugin version for the native launcher")
     output = plugin_dir / "bin"
     output.mkdir(parents=True, exist_ok=True)
-    files = {"nstack": Path(__file__).with_name("nstack.sh").read_bytes()}
-    files.update({f"nstack-{target}": content for target, content in artifacts.items()})
-    written = []
-    for name, content in files.items():
-        path = output / name
-        path.write_bytes(content)
-        path.chmod(0o755)
-        written.append(path)
-    return written
+    pins = runtime_pins(artifacts)
+    cases = "\n".join(f"    {target}) digest={digest} ;;" for target, digest in pins.items())
+    template = Path(__file__).with_name("nstack.sh").read_text()
+    path = output / "nstack"
+    path.write_text(template.replace("@VERSION@", version).replace("@PINS@", cases))
+    path.chmod(0o755)
+    return [path]

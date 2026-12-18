@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from paths import ROOT
 
-from .native_preview import native_plugin_dir
+from .native_preview import native_plugin_dir, seed_runtime
 
 pytestmark = pytest.mark.native_compiler
 
@@ -57,6 +57,31 @@ def installed(client: str) -> Path:
     return (native_plugin_dir(client) / "bin/nstack").resolve()
 
 
+@pytest.mark.parametrize("client", AGENT_NAME)
+def test_nested_install_overrides_inherited_root(env, client):
+    from .test_nstack_check_plan import valid_plan
+
+    root = installed(client).parents[1]
+    alias = env["tmp"] / "linked installation"
+    alias.symlink_to(root, target_is_directory=True)
+    helper = alias / "bin/nstack"
+    env["tmp"] = env["tmp"] / "unrelated/nested"
+    env["tmp"].mkdir(parents=True)
+    parent = "copilot" if client == "claude" else "claude"
+    env["vars"]["NSTACK_PLUGIN_ROOT"] = str(installed(parent).parents[1])
+    _, status = run(helper, env, "status")
+    assert status["client"] == client
+    manifest = next(root.glob(".*plugin/plugin.json"), root / "plugin.json")
+    assert status["nstack_version"] == json.loads(manifest.read_text())["version"]
+    args = allowed_args(client, hook(helper, env, client, launch(client, "[nstack role=implementer]")))
+    brief = args["message"] if client == "codex" else args["prompt"]
+    assert f"Read first: {root / 'skills/nstack-flow/SKILL.md'}" in brief
+    plan = env["tmp"] / "plan.md"
+    cadence = "/loop 1h" if client == "claude" else "native recurring automation every 1h"
+    plan.write_text(valid_plan(cadence))
+    subprocess.run([helper, "check-plan", plan], cwd=env["tmp"], env=env["vars"], check=True)
+
+
 def plugin_root(helper: Path) -> Path:
     return next(parent for parent in helper.parents if parent.name == "nstack")
 
@@ -68,7 +93,8 @@ def env(tmp_path):
     tools = tmp_path / "os tools"
     tools.mkdir()
     (tools / "uname").symlink_to(shutil.which("uname"))
-    values = {"HOME": str(home), "PATH": str(tools)}
+    seed_runtime(tmp_path, tools)
+    values = {"HOME": str(home), "PATH": str(tools), "XDG_CACHE_HOME": str(tmp_path / ".cache")}
     return {"home": home, "vars": values, "tmp": tmp_path}
 
 

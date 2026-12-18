@@ -10,7 +10,8 @@ from buildkit.build import build
 from buildkit.config import load_config
 from paths import ROOT
 
-from .native_preview import native_plugin_dir
+from native_fixture import preseed
+from .native_preview import native_plugin_dir, seed_runtime
 
 FIXTURES = Path(__file__).parent / "fixtures/python/checker"
 HARNESS = ("claude", "copilot", "codex")
@@ -35,6 +36,7 @@ def run(tmp_path):
     tools = tmp_path / "os tools"
     tools.mkdir()
     (tools / "uname").symlink_to(shutil.which("uname"))
+    seed_runtime(tmp_path, tools)
     env = {"HOME": str(tmp_path), "NSTACK_HOME": str(tmp_path / "settings"), "PATH": str(tools)}
 
     def invoke(launcher, *args):
@@ -70,7 +72,8 @@ def test_scheduling_prose_reaches_callers_and_checker(tmp_path: Path, monkeypatc
     monkeypatch.setattr("buildkit.native.NATIVE_TARGETS", (target,))
     monkeypatch.setattr("buildkit.build.load_config", lambda _: config)
     tree = tmp_path / "installed plugins"
-    build(ROOT, out_root=tree, native={"nstack"})
+    result = build(ROOT, out_root=tree, native={"nstack"})
+    preseed(tmp_path, result.artifacts["nstack"])
     plan = tmp_path / "plan.md"
     for client in HARNESS:
         checker = tree / "dist" / client / "plugins/nstack/bin/nstack"

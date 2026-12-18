@@ -178,8 +178,10 @@ def render_release(work, base_sha, release) -> dict[str, bytes]:
     with tempfile.TemporaryDirectory(prefix="nilpath-render-") as directory:
         output = Path(directory)
         result = build(work, out_root=output, native={release.plugin})
-        if release.plugin == "nstack" and release.plugin in result.artifacts:
-            runtime_pins(result.artifacts[release.plugin])
+        artifacts = result.artifacts.get(release.plugin, {})
+        if release.plugin == "nstack":
+            require(artifacts, "Missing nstack runtime artifacts")
+            runtime_pins(artifacts)
         for client in CLIENTS:
             relative = f"dist/{client}/plugins/{release.plugin}"
             target = work / relative
@@ -190,7 +192,7 @@ def render_release(work, base_sha, release) -> dict[str, bytes]:
         for registry in REGISTRIES:
             target = work / registry
             target.write_bytes(replace_registry_entry(target.read_bytes(), (output / registry).read_bytes(), release.plugin))
-    return result.artifacts.get(release.plugin, {})
+    return artifacts
 
 
 def pages(root, repo, path, key=None):

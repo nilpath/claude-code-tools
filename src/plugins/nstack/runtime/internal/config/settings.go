@@ -21,28 +21,21 @@ type settings struct {
 }
 
 func distribution() (settings, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return settings{}, err
+	root := os.Getenv("NSTACK_PLUGIN_ROOT")
+	if !filepath.IsAbs(root) {
+		return settings{}, issue("unknown_distribution", "Missing or relative nstack plugin root.", "Run the installed bin/nstack launcher.")
 	}
-	exe, err = filepath.EvalSymlinks(exe)
-	if err != nil {
-		return settings{}, err
-	}
-	root := filepath.Dir(filepath.Dir(exe))
 	for _, h := range clients {
 		manifest := filepath.Join(root, h.manifest)
-		if info, err := os.Stat(manifest); err != nil || !info.Mode().IsRegular() {
+		if info, err := os.Lstat(manifest); err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		version := "unknown"
-		if b, err := os.ReadFile(manifest); err == nil {
-			var fields object
-			if json.Unmarshal(b, &fields) == nil && fields["version"] != nil {
-				version = fmt.Sprint(fields["version"])
-			}
+		b, err := os.ReadFile(manifest)
+		var fields struct{ Name, Version string }
+		if err != nil || json.Unmarshal(b, &fields) != nil || fields.Name != "nstack" || fields.Version == "" {
+			continue
 		}
-		return settings{harness: h, root: root, version: version}, nil
+		return settings{harness: h, root: root, version: fields.Version}, nil
 	}
 	return settings{}, issue("unknown_distribution", fmt.Sprintf("Cannot find an nstack plugin manifest under %s.", root), "Run the helper from an installed nstack plugin (Claude, Copilot, or Codex distribution).")
 }

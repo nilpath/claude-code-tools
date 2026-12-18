@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, replace
-from hashlib import sha256
-from http.client import HTTPSConnection
 import json
 import os
 from pathlib import Path
-import subprocess
 import time
 from urllib.parse import quote
 
@@ -17,7 +14,7 @@ from open_release import ROOT, SHA, ReleaseError, gh_api, git, repository, requi
 from prepare_release import (
     app_commit, app_pr, branch_creation, pages, release_request, require_unpublished, timestamp, verify_tree,
 )
-from tag_release import existing_release, tag_release
+from tag_release import tag_release
 
 
 @dataclass(frozen=True)
@@ -202,31 +199,6 @@ def authorize(root, repo, identity, release):
     return pr
 
 
-def upload_asset(repo, release_id, name, content):
-    connection = HTTPSConnection("uploads.github.com", timeout=60)
-    try:
-        connection.request("POST", f"/repos/{repo}/releases/{release_id}/assets?name={name}",
-                           body=content, headers={
-                               "Authorization": "Bearer " + os.environ["GH_TOKEN"],
-                               "Content-Type": "application/octet-stream",
-                               "User-Agent": "nilpath-release",
-                           })
-        response = connection.getresponse()
-        require(response.status == 201, f"Upload failed for {name}: HTTP {response.status}")
-    finally:
-        connection.close()
-
-
-def verify_download(url, digest, size):
-    result = subprocess.run(
-        ["curl", "-q", "--proto", "=https", "--location", "--fail", "--silent",
-         "--max-time", "30", "--max-filesize", str(size), url],
-        env={}, capture_output=True,
-    )
-    require(result.returncode == 0, f"Anonymous download failed for {url}: curl {result.returncode}")
-    require(sha256(result.stdout).hexdigest() == digest, f"Public runtime digest mismatch: {url}")
-
-
 def reconcile(number, *, base_sha, head_sha, root=ROOT, actor=None, app_token=None):
     actor = actor or os.environ["RELEASE_APP_BOT"]
     repo = repository(root)
@@ -251,73 +223,8 @@ def reconcile(number, *, base_sha, head_sha, root=ROOT, actor=None, app_token=No
     if not identity.merge and release.plugin == "nstack":
         validate()
     artifacts = verify_tree(root, identity.base, identity.head, release)
+    require(bool(artifacts) == (release.plugin == "nstack"), "Unexpected or missing runtime artifacts")
     if not identity.merge:
-        if release.plugin == "nstack":
-            from buildkit.native import runtime_pins
-
-            key, pins = runtime_pins(artifacts)
-            tag = f"nstack-runtime-{key}"
-            names = {f"nstack-{target}": target for target in pins}
-            ref_path = "git/ref/tags/" + tag
-            found = existing_release(root, repo, tag)
-            ref = gh_api(root, repo, ref_path, missing=True)
-            if ref is None:
-                require(found is None, f"Missing tag for existing runtime {tag}")
-                validate()
-                ref = gh_api(root, repo, "git/refs", ref="refs/tags/" + tag, sha=identity.base)
-            target_sha = ref["object"]["sha"]
-            require(ref["object"]["type"] == "commit" and SHA.fullmatch(target_sha)
-                    and git(root, "merge-base", target_sha, identity.base) == target_sha,
-                    f"Runtime tag {tag} is not on protected history")
-            if found is None:
-                require(target_sha == identity.base, f"Conflicting runtime tag {tag}")
-                validate()
-                found = gh_api(root, repo, "releases", tag_name=tag, target_commitish=identity.base,
-                               name=tag, body="", draft=True, prerelease=True, make_latest="false")
-                require(found["draft"] is True, "Expected a runtime draft")
-            else:
-                print(json.dumps({"pr": number, "tag": tag, "decision": "resume" if found["draft"] else "reuse"}))
-            path = f"releases/{int(found['id'])}"
-
-            def check_runtime(current):
-                require(current["tag_name"] == current["name"] == tag and current["prerelease"] is True
-                        and current["target_commitish"] == target_sha and current.get("body") in (None, "")
-                        and (current["draft"] is False or (current["draft"] is True
-                                                          and target_sha == identity.base)),
-                        f"Conflicting runtime release {tag}")
-                require(gh_api(root, repo, ref_path)["object"] == ref["object"],
-                        f"Runtime tag changed: {tag}")
-                missing = set(names)
-                for asset in current["assets"]:
-                    name = asset["name"]
-                    require(name in missing and asset["state"] == "uploaded"
-                            and asset.get("digest") == "sha256:" + pins[names[name]],
-                            f"Unexpected or corrupt runtime asset: {name}")
-                    missing.remove(name)
-                return missing
-
-            missing = check_runtime(found)
-            if found["draft"]:
-                for name in sorted(missing):
-                    validate()
-                    current = gh_api(root, repo, path)
-                    require(name in check_runtime(current) and current["draft"], "Runtime draft changed")
-                    upload_asset(repo, found["id"], name, artifacts[names[name]])
-                validate()
-                current = gh_api(root, repo, path)
-                require(not check_runtime(current) and current["draft"], "Incomplete or changed runtime draft")
-                gh_api(root, repo, path, method="PATCH", draft=False, make_latest="false")
-
-            def check_public():
-                current = gh_api(root, repo, path)
-                require(not check_runtime(current) and not current["draft"], "Incomplete public runtime release")
-
-            check_public()
-            for name, target in names.items():
-                url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
-                verify_download(url, pins[target], len(artifacts[target]))
-                print(json.dumps({"pr": number, "url": url, "sha256": pins[target], "decision": "verified"}))
-            check_public()
         validate()
         gh_api(root, repo, f"statuses/{identity.head}", state="success", context="release-ready",
                description="Exact App release approved with passing protected CI")
@@ -342,7 +249,7 @@ def reconcile(number, *, base_sha, head_sha, root=ROOT, actor=None, app_token=No
             if attempt == 2:
                 raise ReleaseError("Squash was rejected. Re-run after resolving normal repository rules.")
             time.sleep(2)
-    return tag_release(number, identity.merge, root=root, validate=validate)
+    return tag_release(number, identity.merge, artifacts=artifacts, root=root, validate=validate)
 
 
 def resolve_event(event, event_name, *, root=ROOT, actor=None):

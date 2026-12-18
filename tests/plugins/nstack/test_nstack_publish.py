@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from .native_preview import native_plugin_dir
+from .native_preview import native_plugin_dir, seed_runtime
 
 pytestmark = pytest.mark.native_compiler
 ORACLE = Path(__file__).parent / "fixtures/python/publish"
@@ -95,6 +95,7 @@ def repo(tmp_path, monkeypatch):
 
     bin_dir = tmp_path / "fixture tools"
     bin_dir.mkdir()
+    seed_runtime(home, bin_dir)
     for tool in ("git", "uname"):
         (bin_dir / tool).symlink_to(shutil.which(tool))
     gh = bin_dir / "gh"
