@@ -249,7 +249,8 @@ def reconcile(number, *, base_sha, head_sha, root=ROOT, actor=None, app_token=No
             if attempt == 2:
                 raise ReleaseError("Squash was rejected. Re-run after resolving normal repository rules.")
             time.sleep(2)
-    return tag_release(number, identity.merge, artifacts=artifacts, root=root, validate=validate)
+    return tag_release(number, identity.merge, artifacts=artifacts, resume=pr["merged"],
+                       root=root, validate=validate)
 
 
 def resolve_event(event, event_name, *, root=ROOT, actor=None):

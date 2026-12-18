@@ -144,7 +144,7 @@ class GitHub:
     def respond(self, root, repo, path, *, missing=False, method=None, token=None, **fields):
         assert repo == "nilpath/test"
         self.before(path, fields)
-        if fields:
+        if fields or method == "DELETE":
             self.writes.append((path, fields))
         if path.startswith("pulls?"):
             return [self.pr] if self.created else []
@@ -236,6 +236,16 @@ class GitHub:
                 **fields, "id": 90 + len(self.releases), "assets": [], "html_url": "https://example.test/draft",
             }
             return self.releases[fields["tag_name"]]
+        if path.startswith("releases/assets/"):
+            for release in self.releases.values():
+                for asset in release["assets"]:
+                    if path == f"releases/assets/{asset['id']}":
+                        if method == "DELETE":
+                            assert release["draft"] and asset["state"] == "starter" and asset["size"] == 0
+                            release["assets"].remove(asset)
+                            return None
+                        return asset
+            raise AssertionError(path)
         if path.startswith("releases/"):
             if fields and self.fail_publish:
                 raise opening.ReleaseError("Publication failed")
@@ -840,7 +850,8 @@ def runtime_release(repo, monkeypatch):
         assert tag.encode() in launcher
         assert f"{target}) digest={sha256(content).hexdigest()}".encode() in launcher
         uploaded[name] = content
-        draft["assets"].append({"name": name, "state": "uploaded", "digest": "sha256:" + sha256(content).hexdigest()})
+        draft["assets"].append({"id": len(uploaded), "name": name, "state": "uploaded",
+                                "size": len(content), "digest": "sha256:" + sha256(content).hexdigest()})
 
     def download(url, digest, size):
         assert not gh.releases[tag]["draft"]
@@ -852,6 +863,120 @@ def runtime_release(repo, monkeypatch):
     monkeypatch.setattr(tagging, "upload_asset", upload)
     monkeypatch.setattr(tagging, "verify_download", download)
     return gh, tag, uploaded, downloads
+
+
+@pytest.fixture
+def interrupted_upload(repo, runtime_release, monkeypatch):
+    gh, tag, uploaded, downloads = runtime_release
+    upload = tagging.upload_asset
+
+    def fail_second(repository, release_id, name, content):
+        if uploaded:
+            gh.releases[tag]["assets"].append({
+                "name": name, "id": 5021, "state": "starter", "size": 0, "digest": None, "label": None,
+            })
+            raise opening.ReleaseError(f"Upload failed for {name}: HTTP 502")
+        upload(repository, release_id, name, content)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tagging, "upload_asset", fail_second)
+        with pytest.raises(opening.ReleaseError, match="HTTP 502"):
+            release(repo)
+    assert not any(path.startswith("releases/assets/") for path, _ in gh.writes)
+    assert gh.releases[tag]["draft"] and len(uploaded) == 1 and not downloads
+    gh.writes.clear()
+    return runtime_release
+
+
+def test_rerun_replaces_only_the_empty_starter(repo, interrupted_upload):
+    gh, tag, uploaded, downloads = interrupted_upload
+    draft = gh.releases[tag]
+    original = deepcopy(draft["assets"][0])
+    release(repo)
+    assert gh.writes == [("releases/assets/5021", {}), ("releases/90", {"draft": False})]
+    assert draft["assets"][0] == original
+    assert len(uploaded) == len(downloads) == 4 and not draft["draft"]
+
+
+@pytest.mark.parametrize("change", [
+    "unknown", "duplicate", "duplicate-id", "nonempty", "digest", "label", "bool-size", "bad-id",
+    "edited", "published", "other-conflict", "other-starter", "approval", "tag",
+])
+def test_conflict_blocks_starter_cleanup(repo, interrupted_upload, change):
+    gh, tag, uploaded, downloads = interrupted_upload
+    draft = gh.releases[tag]
+    valid, starter = draft["assets"]
+    changes = {
+        "unknown": {"name": "other"}, "duplicate": {"name": valid["name"]},
+        "duplicate-id": {"id": valid["id"]}, "nonempty": {"size": 1},
+        "digest": {"digest": "sha256:" + "0" * 64}, "label": {"label": "edited"},
+        "bool-size": {"size": False}, "bad-id": {"id": "5021"},
+    }
+    if change in changes:
+        starter.update(changes[change])
+    elif change == "edited":
+        draft["body"] = "edited"
+    elif change == "published":
+        draft["draft"] = False
+    elif change == "other-conflict":
+        draft["assets"].append({**valid, "id": 3, "name": "nstack-linux-arm64"})
+    elif change == "other-starter":
+        draft["assets"].append({**starter, "id": 3, "name": "nstack-linux-arm64"})
+    elif change == "approval":
+        gh.reviews = []
+    else:
+        gh.tags[tag]["object"]["sha"] = gh.pr["head"]["sha"]
+    with pytest.raises(opening.ReleaseError):
+        release(repo)
+    assert not gh.writes and len(uploaded) == 1 and not downloads
+
+
+@pytest.mark.parametrize("change", ["id", "asset", "replacement", "published", "edited", "uploaded",
+                                    "revoked", "retagged"])
+def test_stale_starter_snapshot_blocks_delete(repo, interrupted_upload, monkeypatch, change):
+    gh, tag, uploaded, downloads = interrupted_upload
+
+    def changed(root, repo_name, path, **kwargs):
+        current = gh.api(root, repo_name, path, **kwargs)
+        if path == "releases/assets/5021":
+            if change == "asset":
+                current["size"] = 1
+            elif change == "revoked":
+                gh.reviews = []
+            elif change == "retagged":
+                gh.tags[tag]["object"]["sha"] = gh.pr["head"]["sha"]
+        if path == "releases/90":
+            if change == "id":
+                current["id"] += 1
+            elif change == "published":
+                current["draft"] = False
+            elif change == "edited":
+                current["body"] = "changed"
+            elif change == "replacement":
+                current["assets"][1]["id"] += 1
+            elif change == "uploaded":
+                asset = current["assets"][1]
+                content = asset["name"].removeprefix("nstack-").encode()
+                asset.update(state="uploaded", size=len(content), digest="sha256:" + sha256(content).hexdigest())
+        return current
+
+    monkeypatch.setattr(tagging, "gh_api", changed)
+    with pytest.raises(opening.ReleaseError):
+        release(repo)
+    assert not gh.writes and len(uploaded) == 1 and not downloads
+
+
+def test_cleanup_rechecks_draft_before_upload(repo, interrupted_upload):
+    gh, tag, uploaded, downloads = interrupted_upload
+
+    def edit_after_delete(path, fields):
+        if path == "releases/90" and gh.writes:
+            gh.releases[tag]["body"] = "changed"
+
+    gh.before = edit_after_delete
+    with pytest.raises(opening.ReleaseError, match="Conflicting"):
+        release(repo)
+    assert gh.writes == [("releases/assets/5021", {})] and len(uploaded) == 1 and not downloads
 
 
 def test_runtime_retry_resumes_partial_draft_and_rechecks_public_assets(repo, runtime_release, monkeypatch):

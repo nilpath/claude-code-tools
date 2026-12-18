@@ -186,9 +186,15 @@ Each version gets its own files even if their bytes match a previous version.
 Look for four `verified` records in the Release job log, each with an anonymous
 download URL and SHA-256. The job retries download failures for up to 60 seconds
 per asset. A digest mismatch fails immediately. Re-run the failed job, not
-`make release`. It uploads only missing files to a matching draft and only
-verifies a published release. Stop on conflicting or incomplete uploads.
-Never overwrite an asset or move a tag.
+`make release`. It uploads only missing files to a matching draft. Published
+releases are verify-only.
+
+If GitHub returns HTTP 502 during upload, it can leave an empty `starter`
+placeholder. On a rerun, the workflow checks the exact nstack draft, tag,
+approval and asset identity again. It can delete only that unchanged,
+zero-byte placeholder by ID, then rereads the draft before uploading the
+trusted bytes. Conflicting, duplicate or malformed assets stop recovery.
+Never delete a completed upload, overwrite an asset or move a tag.
 
 ## Recover a failed release
 
