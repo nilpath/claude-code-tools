@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from paths import ROOT
 
-from .native_preview import native_plugin_dir
+from .native_preview import native_plugin_dir, seed_runtime
 
 pytestmark = pytest.mark.native_compiler
 BODY = 'Tack, räven 🦊.\r\n  Keep "quotes", `code`, $(touch NEVER), and ; echo no.\r\n'
@@ -61,6 +61,7 @@ def cli(tmp_path, fake_gh):
     launcher = native_plugin_dir("copilot") / "bin/nstack"
     binary_dir = tmp_path / "bin"
     binary_dir.mkdir()
+    seed_runtime(tmp_path, binary_dir)
     (binary_dir / "uname").symlink_to(shutil.which("uname"))
     (binary_dir / "gh").symlink_to(fake_gh)
     body = tmp_path / "reply.md"

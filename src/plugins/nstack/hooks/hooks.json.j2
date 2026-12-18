@@ -10,7 +10,7 @@
       {
         "type": "command",
         "bash": {{ session | tojson }},
-        "timeoutSec": 15
+        "timeoutSec": 35
       }
     ],
     "preToolUse": [
@@ -18,7 +18,7 @@
         "type": "command",
         "matcher": "task",
         "bash": {{ launch | tojson }},
-        "timeoutSec": 15
+        "timeoutSec": 35
       }
     ],
     "postToolUseFailure": [
@@ -39,7 +39,7 @@
           {
             "type": "command",
             "command": {{ session | tojson }},
-            "timeout": 15
+            "timeout": 35
           }
         ]
       }
@@ -51,7 +51,7 @@
           {
             "type": "command",
             "command": {{ launch | tojson }},
-            "timeout": 15
+            "timeout": 35
           }
         ]
       }

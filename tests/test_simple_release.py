@@ -17,7 +17,7 @@ import prepare_release as preparing
 import tag_release as tagging
 import reconcile_release as reconciling
 from buildkit.build import build
-from buildkit.native import NATIVE_TARGETS, runtime_pins
+from buildkit.native import NATIVE_TARGETS
 from native_fixture import add_runtime
 
 IDENTITIES = {}
@@ -144,7 +144,7 @@ class GitHub:
     def respond(self, root, repo, path, *, missing=False, method=None, token=None, **fields):
         assert repo == "nilpath/test"
         self.before(path, fields)
-        if fields:
+        if fields or method == "DELETE":
             self.writes.append((path, fields))
         if path.startswith("pulls?"):
             return [self.pr] if self.created else []
@@ -236,6 +236,16 @@ class GitHub:
                 **fields, "id": 90 + len(self.releases), "assets": [], "html_url": "https://example.test/draft",
             }
             return self.releases[fields["tag_name"]]
+        if path.startswith("releases/assets/"):
+            for release in self.releases.values():
+                for asset in release["assets"]:
+                    if path == f"releases/assets/{asset['id']}":
+                        if method == "DELETE":
+                            assert release["draft"] and asset["state"] == "starter" and asset["size"] == 0
+                            release["assets"].remove(asset)
+                            return None
+                        return asset
+            raise AssertionError(path)
         if path.startswith("releases/"):
             if fields and self.fail_publish:
                 raise opening.ReleaseError("Publication failed")
@@ -427,6 +437,9 @@ def test_prepare_scopes_output_preserves_registry_and_history(repo, monkeypatch)
 @pytest.mark.native_compiler
 def test_native_exact_independent_tree_and_tamper_rejection(repo, monkeypatch):
     add_runtime(repo, "alpha")
+    for client in preparing.CLIENTS:
+        for target in NATIVE_TARGETS:
+            write(repo, f"dist/{client}/plugins/alpha/bin/nstack-{target}", "old runtime")
     pending = add_runtime(repo, "beta")
     (pending / "cmd/nstack/main.go").write_text("This pending plugin must not compile.\n")
     write(repo, "src/plugins/alpha/runtime/Makefile", "all:\n\tfalse\n")
@@ -453,8 +466,8 @@ def test_native_exact_independent_tree_and_tamper_rejection(repo, monkeypatch):
     for client in preparing.CLIENTS:
         paths = command(repo, "git", "ls-tree", "-r", candidate, "--",
                         f"dist/{client}/plugins/alpha/bin").splitlines()
-        assert len(paths) == 5
-        assert all(line.startswith("100755 blob ") for line in paths)
+        assert len(paths) == 1
+        assert paths[0].startswith("100755 blob ") and paths[0].endswith("/bin/nstack")
     assert command(repo, "git", "ls-tree", "-r", candidate, "--", "dist/claude/plugins/beta") == command(
         repo, "git", "ls-tree", "-r", base, "--", "dist/claude/plugins/beta")
     for registry in preparing.REGISTRIES:
@@ -463,7 +476,7 @@ def test_native_exact_independent_tree_and_tamper_rejection(repo, monkeypatch):
         if registry == ".claude-plugin/marketplace.json":
             assert [entry["version"] for entry in entries] == ["1.2.4", "0.4.8"]
     command(repo, "git", "checkout", "--detach", "-q", candidate)
-    binary = repo / "dist/claude/plugins/alpha/bin/nstack-linux-amd64"
+    binary = repo / "dist/claude/plugins/alpha/bin/nstack"
     original = binary.read_bytes()
     for tamper in ("byte", "mode"):
         binary.write_bytes(original if tamper == "mode" else original[:-1] + bytes([original[-1] ^ 1]))
@@ -636,7 +649,7 @@ def test_shared_preview_renders_pending_runtime_without_go(tmp_path):
     assert json.loads(result.stdout)["name"] == "nstack"
 
 
-def test_nstack_release_without_runtime_passes_exact_check(repo):
+def test_nstack_release_without_runtime_fails_exact_check(repo):
     shutil.copytree(repo / "src/plugins/alpha", repo / "src/plugins/nstack")
     write(repo, "src/plugins/nstack/plugin.yaml", "name: nstack\nversion: 1.2.3\n")
     readme = repo / "README.md"
@@ -649,15 +662,8 @@ def test_nstack_release_without_runtime_passes_exact_check(repo):
     command(repo, "git", "checkout", "-qb", "release/nstack-v1.2.4")
     write(repo, "src/plugins/nstack/plugin.yaml", "name: nstack\nversion: 1.2.4\n")
     head = commit(repo, "chore(nstack): release v1.2.4")
-    release = preparing.release_request(repo, base, head)
-    with preparing.worktree(repo, base) as independent:
-        preparing.render_release(independent, base, release)
-        command(independent, "git", "add", "--all")
-        tree = command(independent, "git", "write-tree")
-    candidate = command(repo, "git", "commit-tree", tree, "-p", head, "-m", "Exact nstack fixture")
-    checked = check_ci_release(repo, base, candidate)
-    assert checked.returncode == 0, checked.stderr
-    assert checked.stdout == "Validated nstack/v1.2.4\n"
+    checked = check_ci_release(repo, base, head)
+    assert checked.returncode and "Missing nstack runtime artifacts" in checked.stderr
 
 
 @pytest.mark.parametrize("readme", [None, "# Missing plugin table\n"])
@@ -829,17 +835,23 @@ def runtime_release(repo, monkeypatch):
     gh.pr["head"]["ref"] = "release/nstack-v1.2.4"
     preparing.open_release_pr("nstack", "patch", base, "release-app[bot]", 1234, root=repo)
     gh.writes.clear()
-    tag = "nstack-runtime-" + runtime_pins(artifacts)[0]
+    tag = "nstack/v1.2.4"
     uploaded = {}
     downloads = []
 
     def upload(repository, release_id, name, content):
         draft = gh.releases[tag]
+        assert gh.pr["merged"] and gh.tags[tag]["object"]["sha"] == gh.pr["merge_commit_sha"]
         assert repository == "nilpath/test" and release_id == draft["id"] and draft["draft"]
         assert name not in uploaded
-        assert content == opening.blob(repo, gh.pr["head"]["sha"], f"dist/copilot/plugins/nstack/bin/{name}")
+        target = name.removeprefix("nstack-")
+        assert content == artifacts[target]
+        launcher = opening.blob(repo, gh.pr["head"]["sha"], "dist/copilot/plugins/nstack/bin/nstack")
+        assert tag.encode() in launcher
+        assert f"{target}) digest={sha256(content).hexdigest()}".encode() in launcher
         uploaded[name] = content
-        draft["assets"].append({"name": name, "state": "uploaded", "digest": "sha256:" + sha256(content).hexdigest()})
+        draft["assets"].append({"id": len(uploaded), "name": name, "state": "uploaded",
+                                "size": len(content), "digest": "sha256:" + sha256(content).hexdigest()})
 
     def download(url, digest, size):
         assert not gh.releases[tag]["draft"]
@@ -848,20 +860,133 @@ def runtime_release(repo, monkeypatch):
         assert len(content) == size and sha256(content).hexdigest() == digest
         downloads.append(url)
 
-    monkeypatch.setattr(reconciling, "upload_asset", upload)
-    monkeypatch.setattr(reconciling, "verify_download", download)
+    monkeypatch.setattr(tagging, "upload_asset", upload)
+    monkeypatch.setattr(tagging, "verify_download", download)
     return gh, tag, uploaded, downloads
 
 
-def test_runtime_retry_resumes_partial_draft_and_reuses_public_set(repo, runtime_release, monkeypatch):
+@pytest.fixture
+def interrupted_upload(repo, runtime_release, monkeypatch):
     gh, tag, uploaded, downloads = runtime_release
-    base = gh.main
+    upload = tagging.upload_asset
+
+    def fail_second(repository, release_id, name, content):
+        if uploaded:
+            gh.releases[tag]["assets"].append({
+                "name": name, "id": 5021, "state": "starter", "size": 0, "digest": None, "label": None,
+            })
+            raise opening.ReleaseError(f"Upload failed for {name}: HTTP 502")
+        upload(repository, release_id, name, content)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tagging, "upload_asset", fail_second)
+        with pytest.raises(opening.ReleaseError, match="HTTP 502"):
+            release(repo)
+    assert not any(path.startswith("releases/assets/") for path, _ in gh.writes)
+    assert gh.releases[tag]["draft"] and len(uploaded) == 1 and not downloads
+    gh.writes.clear()
+    return runtime_release
+
+
+def test_rerun_replaces_only_the_empty_starter(repo, interrupted_upload):
+    gh, tag, uploaded, downloads = interrupted_upload
+    draft = gh.releases[tag]
+    original = deepcopy(draft["assets"][0])
+    release(repo)
+    assert gh.writes == [("releases/assets/5021", {}), ("releases/90", {"draft": False})]
+    assert draft["assets"][0] == original
+    assert len(uploaded) == len(downloads) == 4 and not draft["draft"]
+
+
+@pytest.mark.parametrize("change", [
+    "unknown", "duplicate", "duplicate-id", "nonempty", "digest", "label", "bool-size", "bad-id",
+    "edited", "published", "other-conflict", "other-starter", "approval", "tag",
+])
+def test_conflict_blocks_starter_cleanup(repo, interrupted_upload, change):
+    gh, tag, uploaded, downloads = interrupted_upload
+    draft = gh.releases[tag]
+    valid, starter = draft["assets"]
+    changes = {
+        "unknown": {"name": "other"}, "duplicate": {"name": valid["name"]},
+        "duplicate-id": {"id": valid["id"]}, "nonempty": {"size": 1},
+        "digest": {"digest": "sha256:" + "0" * 64}, "label": {"label": "edited"},
+        "bool-size": {"size": False}, "bad-id": {"id": "5021"},
+    }
+    if change in changes:
+        starter.update(changes[change])
+    elif change == "edited":
+        draft["body"] = "edited"
+    elif change == "published":
+        draft["draft"] = False
+    elif change == "other-conflict":
+        draft["assets"].append({**valid, "id": 3, "name": "nstack-linux-arm64"})
+    elif change == "other-starter":
+        draft["assets"].append({**starter, "id": 3, "name": "nstack-linux-arm64"})
+    elif change == "approval":
+        gh.reviews = []
+    else:
+        gh.tags[tag]["object"]["sha"] = gh.pr["head"]["sha"]
+    with pytest.raises(opening.ReleaseError):
+        release(repo)
+    assert not gh.writes and len(uploaded) == 1 and not downloads
+
+
+@pytest.mark.parametrize("change", ["id", "asset", "replacement", "published", "edited", "uploaded",
+                                    "revoked", "retagged"])
+def test_stale_starter_snapshot_blocks_delete(repo, interrupted_upload, monkeypatch, change):
+    gh, tag, uploaded, downloads = interrupted_upload
+
+    def changed(root, repo_name, path, **kwargs):
+        current = gh.api(root, repo_name, path, **kwargs)
+        if path == "releases/assets/5021":
+            if change == "asset":
+                current["size"] = 1
+            elif change == "revoked":
+                gh.reviews = []
+            elif change == "retagged":
+                gh.tags[tag]["object"]["sha"] = gh.pr["head"]["sha"]
+        if path == "releases/90":
+            if change == "id":
+                current["id"] += 1
+            elif change == "published":
+                current["draft"] = False
+            elif change == "edited":
+                current["body"] = "changed"
+            elif change == "replacement":
+                current["assets"][1]["id"] += 1
+            elif change == "uploaded":
+                asset = current["assets"][1]
+                content = asset["name"].removeprefix("nstack-").encode()
+                asset.update(state="uploaded", size=len(content), digest="sha256:" + sha256(content).hexdigest())
+        return current
+
+    monkeypatch.setattr(tagging, "gh_api", changed)
+    with pytest.raises(opening.ReleaseError):
+        release(repo)
+    assert not gh.writes and len(uploaded) == 1 and not downloads
+
+
+def test_cleanup_rechecks_draft_before_upload(repo, interrupted_upload):
+    gh, tag, uploaded, downloads = interrupted_upload
+
+    def edit_after_delete(path, fields):
+        if path == "releases/90" and gh.writes:
+            gh.releases[tag]["body"] = "changed"
+
+    gh.before = edit_after_delete
+    with pytest.raises(opening.ReleaseError, match="Conflicting"):
+        release(repo)
+    assert gh.writes == [("releases/assets/5021", {})] and len(uploaded) == 1 and not downloads
+
+
+def test_runtime_retry_resumes_partial_draft_and_rechecks_public_assets(repo, runtime_release, monkeypatch):
+    gh, tag, uploaded, downloads = runtime_release
     gh.reviews = []
     with pytest.raises(reconciling.Waiting):
         release(repo)
     assert not gh.writes
     gh.reviews = None
-    upload = reconciling.upload_asset
+    upload = tagging.upload_asset
 
     def interrupt(*args):
         if len(uploaded) == 2:
@@ -869,123 +994,124 @@ def test_runtime_retry_resumes_partial_draft_and_reuses_public_set(repo, runtime
         upload(*args)
 
     with monkeypatch.context() as patch:
-        patch.setattr(reconciling, "upload_asset", interrupt)
+        patch.setattr(tagging, "upload_asset", interrupt)
         with pytest.raises(opening.ReleaseError, match="Upload interrupted"):
             release(repo)
     assert gh.releases[tag]["draft"] and len(uploaded) == 2
-    del gh.releases[tag]["body"]
+    assert gh.pr["merged"] and not gh.releases[tag]["prerelease"]
+    assert gh.tags[tag]["object"]["sha"] == gh.pr["merge_commit_sha"]
     gh.fail_publish = True
     with pytest.raises(opening.ReleaseError, match="Publication failed"):
         release(repo)
     assert gh.releases[tag]["draft"] and len(uploaded) == 4
-    gh.releases[tag]["body"] = None
     gh.fail_publish = False
     with monkeypatch.context() as patch:
         def inaccessible(*args):
             raise opening.ReleaseError("Not public")
-        patch.setattr(reconciling, "verify_download", inaccessible)
+        patch.setattr(tagging, "verify_download", inaccessible)
         with pytest.raises(opening.ReleaseError, match="Not public"):
             release(repo)
-    assert not any(path.startswith("statuses/") or path.endswith("/merge") for path, _ in gh.writes)
-    assert gh.releases[tag]["prerelease"] and gh.releases[tag]["make_latest"] == "false"
-    assert gh.tags[tag]["object"]["sha"] == base
-
-    def check_gate(path, fields):
-        if path.startswith("statuses/") or path.endswith("/merge"):
-            assert len(set(downloads)) == 4
-
-    gh.before = check_gate
-    release(repo)
+    assert set(gh.releases) == set(gh.tags) == {tag}
+    assert not gh.releases[tag]["draft"]
     writes = list(gh.writes)
     release(repo)
-    assert gh.writes == writes and len(downloads) == 4
-    assert set(gh.releases) == {tag, "nstack/v1.2.4"}
-    assert not gh.releases["nstack/v1.2.4"]["draft"]
+    release(repo)
+    assert gh.writes == writes and len(downloads) == 8 and len(set(downloads)) == 4
 
 
-@pytest.mark.parametrize("body", ["edited", " ", False, 0, [], {}])
-def test_runtime_retry_rejects_conflicting_body_before_readiness(repo, runtime_release, body):
+@pytest.mark.parametrize("change", ["body", "digest", "duplicate", "unknown", "incomplete", "tag", "published"])
+def test_runtime_retry_rejects_conflicts(repo, runtime_release, change):
     gh, tag, _, downloads = runtime_release
     gh.fail_publish = True
     with pytest.raises(opening.ReleaseError, match="Publication failed"):
         release(repo)
     gh.fail_publish = False
-    gh.releases[tag]["body"] = body
+    draft = gh.releases[tag]
+    assets = draft["assets"]
+    if change == "body":
+        draft["body"] = "edited"
+    elif change == "digest":
+        assets[0]["digest"] = "sha256:" + "0" * 64
+    elif change == "duplicate":
+        assets.append(assets[0])
+    elif change == "unknown":
+        assets[0]["name"] = "other"
+    elif change == "incomplete":
+        assets[0]["state"] = "starter"
+    elif change == "tag":
+        gh.tags[tag]["object"]["sha"] = gh.pr["head"]["sha"]
+    else:
+        draft["draft"] = False
+        assets.pop()
     gh.writes.clear()
-    with pytest.raises(opening.ReleaseError, match="Conflicting runtime release"):
+    with pytest.raises(opening.ReleaseError, match="Conflicting|corrupt|elsewhere|Incomplete"):
         release(repo)
     assert not gh.writes and not downloads
-    assert gh.releases[tag]["draft"] and not gh.pr["merged"]
 
 
-def test_runtime_public_set_keeps_earlier_protected_tag(repo, runtime_release):
+def test_missing_upload_receipt_blocks_publication(repo, runtime_release, monkeypatch):
     gh, tag, uploaded, downloads = runtime_release
-    earlier = command(repo, "git", "rev-parse", gh.main + "^")
-    gh.tags[tag] = {"object": {"type": "commit", "sha": earlier}}
-    uploaded.update({f"nstack-{target}": target.encode() for target in NATIVE_TARGETS})
-    gh.releases[tag] = {
-        "id": 90, "name": tag, "tag_name": tag, "target_commitish": earlier, "body": "",
-        "prerelease": True, "draft": False,
-        "assets": [{"name": name, "state": "uploaded", "digest": "sha256:" + sha256(content).hexdigest()}
-                   for name, content in uploaded.items()],
-    }
-    release(repo)
-    assert len(set(downloads)) == 4
-    assert gh.tags[tag]["object"]["sha"] == earlier
-    assert gh.writes[0][0].startswith("statuses/")
-
-
-@pytest.mark.parametrize("change", ["digest", "draft", "tag", "review", "head", "base"])
-def test_runtime_conflict_or_lost_authority_blocks_readiness(repo, runtime_release, monkeypatch, change):
-    gh, tag, uploaded, downloads = runtime_release
-    if change in {"digest", "draft", "tag"}:
-        gh.fail_publish = True
-        with pytest.raises(opening.ReleaseError, match="Publication failed"):
-            release(repo)
-        gh.fail_publish = False
-        if change == "digest":
-            gh.releases[tag]["assets"][0]["digest"] = "sha256:" + "0" * 64
-        elif change == "draft":
-            gh.releases[tag]["name"] = "edited"
-        else:
-            gh.tags[tag]["object"]["sha"] = gh.pr["head"]["sha"]
-        gh.writes.clear()
-    else:
-        download = reconciling.verify_download
-
-        def revoke(*args):
-            download(*args)
-            if change == "review":
-                gh.reviews = []
-            elif change == "head":
-                gh.pr["head"]["sha"] = gh.main
-            else:
-                gh.main = gh.pr["head"]["sha"]
-
-        monkeypatch.setattr(reconciling, "verify_download", revoke)
-    with pytest.raises(opening.ReleaseError):
+    monkeypatch.setattr(tagging, "upload_asset", lambda *args: None)
+    with pytest.raises(opening.ReleaseError, match="Incomplete draft"):
         release(repo)
-    assert not any(path.startswith("statuses/") or path.endswith("/merge") for path, _ in gh.writes)
-    assert not gh.pr["merged"]
+    assert gh.releases[tag]["draft"] and not downloads and not uploaded
+
+
+def test_empty_rebuild_blocks_readiness_and_recovery(repo, runtime_release, monkeypatch):
+    gh, tag, uploaded, downloads = runtime_release
+    with monkeypatch.context() as patch:
+        patch.setattr(reconciling, "verify_tree", lambda *args: {})
+        with pytest.raises(opening.ReleaseError, match="missing runtime"):
+            release(repo)
+    assert not gh.writes
+    gh.fail_release = True
+    with pytest.raises(opening.ReleaseError, match="Draft creation failed"):
+        release(repo)
+    assert gh.pr["merged"]
+    gh.writes.clear()
+    monkeypatch.setattr(reconciling, "verify_tree", lambda *args: {})
+    with pytest.raises(opening.ReleaseError, match="missing runtime"):
+        release(repo)
+    assert not gh.writes and not uploaded and not downloads
+
+
+def test_runtime_rechecks_authority_between_uploads(repo, runtime_release, monkeypatch):
+    gh, tag, uploaded, downloads = runtime_release
+    upload = tagging.upload_asset
+
+    def revoke(*args):
+        upload(*args)
+        gh.reviews = []
+
+    monkeypatch.setattr(tagging, "upload_asset", revoke)
+    with pytest.raises(opening.ReleaseError, match="publication is blocked"):
+        release(repo)
+    assert len(uploaded) == 1 and gh.releases[tag]["draft"] and not downloads
 
 
 @pytest.mark.parametrize("status,body", [(0, b"correct"), (0, b"corrupt"), (22, b"correct")])
 def test_runtime_download_requires_anonymous_https_and_exact_digest(monkeypatch, status, body):
-    url = "https://github.com/nilpath/test/releases/download/runtime/nstack-linux-arm64"
+    url = "https://github.com/nilpath/test/releases/download/nstack/v1.2.4/nstack-linux-arm64"
+    attempts = []
+    clock = [0]
+    monkeypatch.setattr(tagging.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(tagging.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
 
     def curl(args, *, env, capture_output):
         assert args[:2] == ["curl", "-q"] and not env and capture_output
         assert args[args.index("--proto") + 1] == "=https" and args[-1] == url
         assert "--location" in args and "--fail" in args
-        return subprocess.CompletedProcess(args, status, body)
+        attempts.append(float(args[args.index("--max-time") + 1]))
+        return subprocess.CompletedProcess(args, 22 if len(attempts) == 1 else status, body)
 
     monkeypatch.setattr(subprocess, "run", curl)
     digest = sha256(b"correct").hexdigest()
     if status or body != b"correct":
         with pytest.raises(opening.ReleaseError, match="download failed|digest mismatch"):
-            reconciling.verify_download(url, digest, 7)
+            tagging.verify_download(url, digest, 7)
     else:
-        reconciling.verify_download(url, digest, 7)
+        tagging.verify_download(url, digest, 7)
+    assert (clock[0], len(attempts), attempts[-1]) == ((60, 30, 2) if status else (2, 2, 30))
 
 
 def merged_release(repo, monkeypatch):

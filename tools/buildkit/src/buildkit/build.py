@@ -233,7 +233,7 @@ def build(
             included[target].append(plugin)
             _build_hooks(env, plugin, harness, cfg, out_root, result)
             if artifacts is not None:
-                result.written += install_native(artifacts, plugin_dir)
+                result.written += install_native(artifacts, plugin_dir, plugin.version)
 
             readme = plugin.src_dir / "README.md"
             if readme.exists():

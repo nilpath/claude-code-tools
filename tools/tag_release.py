@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
+from http.client import HTTPSConnection
+import json
+import os
+import subprocess
+import time
 from urllib.parse import quote
 
 from open_release import ROOT, SHA, ReleaseError, blob, gh_api, git, repository, require
@@ -14,7 +20,38 @@ def existing_release(root, repo, tag):
     return matches[0] if matches else None
 
 
-def tag_release(pr_number, merge_sha, *, root=ROOT, validate=None):
+def upload_asset(repo, release_id, name, content):
+    connection = HTTPSConnection("uploads.github.com", timeout=60)
+    try:
+        connection.request("POST", f"/repos/{repo}/releases/{release_id}/assets?name={name}",
+                           body=content, headers={
+                               "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                               "Content-Type": "application/octet-stream",
+                               "User-Agent": "nilpath-release",
+                           })
+        response = connection.getresponse()
+        require(response.status == 201, f"Upload failed for {name}: HTTP {response.status}")
+    finally:
+        connection.close()
+
+
+def verify_download(url, digest, size):
+    deadline = time.monotonic() + 60
+    while (remaining := deadline - time.monotonic()) > 0.001:
+        result = subprocess.run(
+            ["curl", "-q", "--proto", "=https", "--proto-redir", "=https", "--location",
+             "--fail", "--silent", "--max-time", f"{min(30, remaining):.3f}",
+             "--max-filesize", str(size), url],
+            env={}, capture_output=True,
+        )
+        if result.returncode == 0:
+            require(sha256(result.stdout).hexdigest() == digest, f"Public runtime digest mismatch: {url}")
+            return
+        time.sleep(max(0, min(2, deadline - time.monotonic())))
+    raise ReleaseError(f"Anonymous download failed for {url}. Re-run this release job.")
+
+
+def tag_release(pr_number, merge_sha, *, artifacts: dict[str, bytes], resume=False, root=ROOT, validate=None):
     require(validate is not None, "Publication requires the reconciler's live authorization")
     validate()
     require(SHA.fullmatch(merge_sha), "Expected an exact merge commit SHA")
@@ -41,12 +78,42 @@ def tag_release(pr_number, merge_sha, *, root=ROOT, validate=None):
     notes = reviewed[len(prefix):len(reviewed) - len(suffix)].decode().strip()
     require(notes, "Empty reviewed release notes")
     tag_path = "git/ref/tags/" + quote(release.tag, safe="")
+    require(bool(artifacts) == (release.plugin == "nstack"), "Unexpected or missing runtime artifacts")
+    pins = {}
+    if release.plugin == "nstack":
+        from buildkit.native import runtime_pins
 
-    def verify_release(found):
-        require(found["tag_name"] == release.tag and found["target_commitish"] == merge_sha
-                and found["name"] == release.tag and found["body"] == notes
-                and found["prerelease"] is False and found.get("assets") == [],
+        pins = runtime_pins(artifacts)
+    names = {f"nstack-{target}": target for target in pins}
+
+    def verify_release(found, *, allow_starter=False):
+        require(isinstance(found, dict) and type(found.get("id")) is int and found["id"] > 0
+                and found.get("tag_name") == release.tag and found.get("target_commitish") == merge_sha
+                and found.get("name") == release.tag and found.get("body") == notes
+                and found.get("prerelease") is False and isinstance(found.get("draft"), bool)
+                and isinstance(found.get("assets"), list),
                 "Conflicting or edited release. No release text or assets will be overwritten.")
+        missing = set(names)
+        ids = set()
+        for asset in found["assets"]:
+            require(isinstance(asset, dict) and isinstance(asset.get("name"), str)
+                    and asset["name"] in missing and type(asset.get("id")) is int
+                    and asset["id"] > 0 and asset["id"] not in ids
+                    and asset.get("label") in (None, "") and type(asset.get("size")) is int,
+                    "Unexpected or corrupt runtime asset metadata")
+            name = asset["name"]
+            if allow_starter and found["draft"] and asset.get("state") == "starter":
+                require(asset["size"] == 0 and asset.get("digest") is None,
+                        f"Unexpected or corrupt runtime placeholder: {name}")
+                allow_starter = False
+            else:
+                require(asset.get("state") == "uploaded" and asset["size"] == len(artifacts[names[name]])
+                        and asset.get("digest") == "sha256:" + pins[names[name]],
+                        f"Unexpected or corrupt runtime asset: {name}")
+            missing.remove(name)
+            ids.add(asset["id"])
+        require(found["draft"] or not missing, "Incomplete published release. Assets will not be changed.")
+        return missing
 
     def verify_tag(ref):
         obj = ref["object"]
@@ -58,10 +125,13 @@ def tag_release(pr_number, merge_sha, *, root=ROOT, validate=None):
                 f"Tag {release.tag} already points elsewhere. It will not be moved.")
 
     found = existing_release(root, repo, release.tag)
+    starter = None
     if found is not None:
-        verify_release(found)
+        verify_release(found, allow_starter=resume)
+        starter = next((asset for asset in found["assets"] if asset["state"] == "starter"), None)
     existing = gh_api(root, repo, tag_path, missing=True)
     if existing is None:
+        require(found is None, "Existing release has no matching tag")
         validate()
         try:
             gh_api(root, repo, "git/refs", ref="refs/tags/" + release.tag, sha=merge_sha)
@@ -80,19 +150,54 @@ def tag_release(pr_number, merge_sha, *, root=ROOT, validate=None):
             found = existing_release(root, repo, release.tag)
             if found is None:
                 raise
-    verify_release(found)
+        verify_release(found)
+    path = f"releases/{found['id']}"
+
+    def read_release(*, allow_starter=False):
+        current = gh_api(root, repo, path)
+        missing = verify_release(current, allow_starter=allow_starter)
+        require(current["id"] == found["id"], "Release identity changed")
+        return current, missing
+
+    if starter is not None:
+        asset_path = f"releases/assets/{starter['id']}"
+        asset = gh_api(root, repo, asset_path)
+        require(json.dumps(asset, sort_keys=True) == json.dumps(starter, sort_keys=True),
+                "Runtime placeholder changed")
+        validate()
+        verify_tag(gh_api(root, repo, tag_path))
+        current, _ = read_release(allow_starter=True)
+        require(current["draft"] and current["assets"] == found["assets"], "Release draft changed")
+        gh_api(root, repo, asset_path, method="DELETE")
+
     if found["draft"]:
-        current = gh_api(root, repo, f"releases/{found['id']}")
-        verify_release(current)
-        if current["draft"]:
+        current, missing = read_release()
+        if starter is not None:
+            require(current["draft"] and starter["name"] in missing, "Runtime placeholder was not removed")
+        for name in sorted(missing):
             validate()
             verify_tag(gh_api(root, repo, tag_path))
-            current = gh_api(root, repo, f"releases/{found['id']}")
-            verify_release(current)
-            found = (gh_api(root, repo, f"releases/{found['id']}", method="PATCH", draft=False)
-                     if current["draft"] else current)
-        else:
-            found = current
-        verify_release(found)
-        require(not found["draft"], "Publication did not complete. Re-run this release job.")
+            current, remaining = read_release()
+            require(name in remaining and current["draft"], "Release draft changed")
+            upload_asset(repo, found["id"], name, artifacts[names[name]])
+        validate()
+        verify_tag(gh_api(root, repo, tag_path))
+        current, remaining = read_release()
+        require(not remaining, "Incomplete draft. Re-run this release job.")
+        if current["draft"]:
+            gh_api(root, repo, path, method="PATCH", draft=False)
+
+    def public_release():
+        verify_tag(gh_api(root, repo, tag_path))
+        current, _ = read_release()
+        require(not current["draft"], "Publication did not complete. Re-run this release job.")
+        return current
+
+    found = public_release()
+    for name, target in names.items():
+        url = f"https://github.com/{repo}/releases/download/{release.tag}/{name}"
+        verify_download(url, pins[target], len(artifacts[target]))
+        print(json.dumps({"pr": pr_number, "url": url, "sha256": pins[target], "decision": "verified"}))
+    if names:
+        public_release()
     return found["html_url"]

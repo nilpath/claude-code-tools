@@ -3,9 +3,9 @@
 Merge ordinary source changes first. Then run `make release` to start the Release
 workflow on `main`. A GitHub App that you set up once opens a non-draft PR with
 the version bump, changelog, and generated files. Review and approve the PR.
-After CI passes, GitHub Actions publishes and verifies the runtime for nstack
-only. The App squash-merges the PR. GitHub Actions then tags the squash commit
-and publishes the plugin's release.
+After CI passes and the approved tree matches a trusted rebuild, the App
+squash-merges the PR. GitHub Actions tags the squash and publishes one plugin
+release. For nstack only, that release includes four runtime assets.
 
 ## Set up releases
 
@@ -41,7 +41,7 @@ A repository admin completes these steps once. No script changes these settings.
    including approval of the latest push. Allow only squash merges.
    Keep `release-ready` optional until you see GitHub Actions report it on
    both ordinary and release PRs. Then require it from **GitHub Actions** before
-   relying on the runtime gate to prevent an early manual merge.
+   relying on the exact-tree and approval checks to prevent an early manual merge.
 5. Test dispatch, CI, approval, and recovery in a separately authorized
    disposable repository. Then allow real release requests.
 
@@ -170,22 +170,31 @@ releases, or multi-plugin batches.
 
 PR checks build offline. After approval and CI, `reconcile` rebuilds from the
 protected base, including each client's hourly schedule, and compares the entire
-candidate tree. The four `nstack-<target>` files stay bundled. The same raw bytes
-go into a GitHub prerelease that never becomes latest. Its `nstack-runtime-<set>`
-tag points to the original protected base. The set is the SHA-256 of sorted ASCII
-`<target> <sha256>\n` records, one per executable. Later releases with identical
-bytes reuse the published set without moving its tag.
+candidate tree. Each generated `bin/` contains only the executable `nstack`
+launcher, pinned to the plugin version and each target's SHA-256. Release preparation
+removes the old executable siblings only from the selected plugin's trees.
+Missing runtime targets block readiness. `release-ready` does not guarantee
+that downloads are available: a new installation can see a 404 between the
+squash and publication.
 
-Look for four `verified` records in the Release job log. Each gives the public
-URL and SHA-256 of a download made without credentials. A private download,
-missing asset, or wrong digest blocks `release-ready` and the squash. The job
-rechecks approval, CI, head, and base before readiness and again before squash.
+After the squash, the workflow stages the four raw `nstack-<target>` assets on
+the `nstack/v<version>` draft alongside the reviewed notes. It requires all four
+uploaded SHA-256 digests to match the trusted rebuild before publishing. The
+launcher downloads from `releases/download/nstack/v<version>/nstack-<target>`.
+Each version gets its own files even if their bytes match a previous version.
 
-Re-run the failed job to resume a matching draft on the same base. The job
-uploads only missing files. If the tag, draft, or bytes conflict, stop and
-inspect the reported mismatch. Never overwrite an asset or move a tag. A
-review change after publication can leave an unreferenced public set. Keep it;
-a retry verifies the downloads again.
+Look for four `verified` records in the Release job log, each with an anonymous
+download URL and SHA-256. The job retries download failures for up to 60 seconds
+per asset. A digest mismatch fails immediately. Re-run the failed job, not
+`make release`. It uploads only missing files to a matching draft. Published
+releases are verify-only.
+
+If GitHub returns HTTP 502 during upload, it can leave an empty `starter`
+placeholder. On a rerun, the workflow checks the exact nstack draft, tag,
+approval and asset identity again. It can delete only that unchanged,
+zero-byte placeholder by ID, then rereads the draft before uploading the
+trusted bytes. Conflicting, duplicate or malformed assets stop recovery.
+Never delete a completed upload, overwrite an asset or move a tag.
 
 ## Recover a failed release
 
@@ -268,7 +277,7 @@ Tags use `<plugin>/v<version>`, point at the PR's `merge_commit_sha`, and do not
 trigger preparation. Before the squash, an existing tag or release with the
 target name stops the request. After the squash, the workflow accepts a tag only
 at that commit and never moves one. It reuses a release only when the tag,
-target, name, and notes match, with no assets and no prerelease flag, and it
+target, name, notes and expected assets match, with no prerelease flag, and it
 publishes a matching draft. An edited draft or release stops recovery, and
 drafts for other tags stay untouched.
 
@@ -321,7 +330,10 @@ find "$proof/build" -path '*/first install/dist/*/plugins/nstack/bin/nstack'
 Use the Go version in `src/plugins/nstack/runtime/go.mod` to run
 `pytest -q tests/plugins/nstack/ -m native_compiler`. This checks the packaged
 product launcher and runs its config commands with isolated settings. The
-shared test preview does not compile native code.
+shared non-native preview does not compile native code. Native tests preseed
+temporary caches from the build or use a local curl substitute. A newly built
+version need not be public yet. For recovery on a released installation, follow
+[First use and offline recovery](../src/plugins/nstack/README.md#first-use-and-offline-recovery).
 
 Before replacing a Python command, compare bytes and Git modes from cold builds
 on two independent runners. Install and run the binary in each supported client

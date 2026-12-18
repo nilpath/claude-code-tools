@@ -1,4 +1,4 @@
-"""Black-box fetch contract. Only uname, cat and a recording gh are on PATH."""
+"""Black-box fetch contract with launcher tools, cat and a recording gh on PATH."""
 
 import json
 import re
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from .native_preview import native_plugin_dir
+from .native_preview import native_plugin_dir, seed_runtime
 
 FIXTURES = Path(__file__).parent / "fixtures/python/fetch"
 BASELINE = [json.loads(row) for row in (FIXTURES / "baseline.jsonl").read_text().splitlines()]
@@ -28,6 +28,7 @@ def installed_prefix(root):
 def env(tmp_path):
     tools = tmp_path / "bin"
     tools.mkdir()
+    seed_runtime(tmp_path, tools)
     for name in ("uname", "cat"):
         (tools / name).symlink_to(shutil.which(name))
     shutil.copyfile(FIXTURES / "gh", tools / "gh")

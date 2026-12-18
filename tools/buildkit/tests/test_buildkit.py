@@ -5,7 +5,6 @@ from hashlib import sha256
 from pathlib import Path
 import json
 import os
-import platform
 import shutil
 import subprocess
 
@@ -25,7 +24,7 @@ from buildkit.toolmap import parse_entry, resolve_model_tier, split_tool_list, t
 from buildkit.render import make_environment, render_text
 from buildkit.native import NATIVE_TARGETS, compile_native, go_version, install_native, runtime_pins
 from buildkit.ownership import snapshot
-from native_fixture import add_runtime
+from native_fixture import VERSION, add_runtime, preseed
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -50,46 +49,40 @@ def native_trees(tmp_path_factory):
             original = build(root, out_root=first).artifacts["nstack"]
             rebuilt = build(independent, out_root=second).artifacts["nstack"]
             assert runtime_pins(original) == runtime_pins(rebuilt)
-            for target, content in original.items():
-                assert content == (first / f"dist/claude/plugins/nstack/bin/nstack-{target}").read_bytes()
     finally:
         subprocess.run(["git", "-C", str(root), "worktree", "remove", "--force",
                         str(independent)], check=True)
-    return root, first, second
+    return original, first, second
 
 
 @pytest.mark.native_compiler
 def test_native_cold_builds_match_exact_trees_and_modes(native_trees):
     _, first, second = native_trees
     assert snapshot(first) == snapshot(second)
-    expected = {
-        "nstack", "nstack-darwin-arm64", "nstack-darwin-amd64",
-        "nstack-linux-arm64", "nstack-linux-amd64",
-    }
     for client in ("claude", "copilot", "codex"):
         plugin = first / f"dist/{client}/plugins/nstack"
-        assert {p.name for p in (plugin / "bin").iterdir()} == expected
+        path = plugin / "bin/nstack"
+        assert list(path.parent.iterdir()) == [path]
         assert not (plugin / "runtime").exists()
-        for name in expected:
-            path = plugin / "bin" / name
-            assert path.is_file() and not path.is_symlink()
-            assert path.stat().st_mode & 0o777 == 0o755
-            assert path.read_bytes() == (first / "dist/claude/plugins/nstack/bin" / name).read_bytes()
+        assert path.is_file() and not path.is_symlink()
+        assert path.stat().st_mode & 0o777 == 0o755
+        assert path.read_bytes() == (first / "dist/claude/plugins/nstack/bin/nstack").read_bytes()
 
 
-def native_environment(tmp_path):
+def native_environment(tmp_path, artifacts):
     tools = tmp_path / "os tools"
     tools.mkdir()
     (tools / "uname").write_text(f'#!/bin/sh\nexec "{shutil.which("uname")}" "$@"\n')
     (tools / "uname").chmod(0o755)
+    preseed(tmp_path / "home", artifacts, tools)
     return {"PATH": str(tools), "HOME": str(tmp_path / "home"),
             "NSTACK_HOME": str(tmp_path / "nstack home")}
 
 
 @pytest.mark.native_compiler
 def test_native_selector_uses_its_own_install_without_toolchains(native_trees, tmp_path):
-    _, first, second = native_trees
-    environment = native_environment(tmp_path)
+    artifacts, first, second = native_trees
+    environment = native_environment(tmp_path, artifacts)
     for tree in (first, second):
         for client in ("claude", "copilot", "codex"):
             launcher = tree / f"dist/{client}/plugins/nstack/bin/nstack"
@@ -97,7 +90,7 @@ def test_native_selector_uses_its_own_install_without_toolchains(native_trees, t
                                      cwd=tmp_path, env=environment, capture_output=True, text=True)
             assert process.returncode == 0, process.stderr
             receipt = json.loads(process.stdout)
-            assert Path(receipt["Executable"]).parent == launcher.parent
+            assert Path(receipt["Executable"]) == preseed(tmp_path / "home", artifacts).resolve()
             assert receipt["Args"] == ["value with spaces", "ø", "--"]
             assert receipt["Schedules"] == [
                 "/loop 1h", "native recurring automation every 1h",
@@ -108,10 +101,10 @@ def test_native_selector_uses_its_own_install_without_toolchains(native_trees, t
 
 @pytest.mark.native_compiler
 def test_native_selector_preserves_streams_and_exit(native_trees, tmp_path):
-    _, first, _ = native_trees
+    artifacts, first, _ = native_trees
     launcher = first / "dist/copilot/plugins/nstack/bin/nstack"
     process = subprocess.run([str(launcher), "streams"], input=b"raw stdin\x00\n",
-                             cwd=tmp_path, env=native_environment(tmp_path), capture_output=True)
+                             cwd=tmp_path, env=native_environment(tmp_path, artifacts), capture_output=True)
     assert process.returncode == 23
     assert process.stdout == b"raw stdin\x00\n"
     assert process.stderr == b"fixture stderr\n"
@@ -120,12 +113,11 @@ def test_native_selector_preserves_streams_and_exit(native_trees, tmp_path):
 @pytest.mark.parametrize("failure", ["missing", "mode", "unsupported"])
 def test_native_selector_fails_locally(tmp_path, failure):
     plugin = tmp_path / "installation"
-    install_native({target: b"must not execute\n" for target in NATIVE_TARGETS}, plugin)
+    artifacts = {target: b"must not execute\n" for target in NATIVE_TARGETS}
+    install_native(artifacts, plugin, VERSION)
     installation = plugin / "bin"
-    environment = native_environment(tmp_path)
-    system = platform.system().lower()
-    machine = {"aarch64": "arm64", "x86_64": "amd64"}.get(platform.machine(), platform.machine())
-    binary = installation / f"nstack-{system}-{machine}"
+    environment = native_environment(tmp_path, artifacts)
+    binary = preseed(tmp_path / "home", artifacts)
     if failure == "missing":
         binary.unlink()
     elif failure == "mode":
@@ -134,25 +126,23 @@ def test_native_selector_fails_locally(tmp_path, failure):
         (Path(environment["PATH"]) / "uname").write_text(
             '#!/bin/sh\ncase "$1" in -s) printf "Linux\\n";; *) printf "foreign\\n";; esac\n'
         )
-    process = subprocess.run([str(installation / "nstack")], cwd=tmp_path,
+    process = subprocess.run([str(installation / "nstack"), "config", "post-tool-failure"], cwd=tmp_path,
                              env=environment, capture_output=True, text=True)
     assert process.returncode == 1
     assert process.stdout == ""
     if failure == "unsupported":
         assert process.stderr == "nstack: unsupported machine foreign\n"
     else:
-        assert process.stderr == f"nstack: missing or non-executable target {system}-{machine} at {binary}\n"
+        assert str(binary) in process.stderr and "config status" in process.stderr
 
 
-def test_runtime_pins_hash_sorted_ascii_records():
+def test_runtime_pins_require_every_target():
     artifacts = {target: target.encode() for target in reversed(NATIVE_TARGETS)}
     expected = {target: sha256(target.encode()).hexdigest() for target in sorted(NATIVE_TARGETS)}
-    records = "".join(f"{target} {digest}\n" for target, digest in expected.items())
-    key, pins = runtime_pins(artifacts)
-    assert pins == expected
-    assert key == sha256(records.encode("ascii")).hexdigest()
-    artifacts["linux-arm64"] += b"changed"
-    assert runtime_pins(artifacts)[0] != key
+    assert runtime_pins(artifacts) == expected
+    artifacts["linux-arm64"] = b""
+    with pytest.raises(ValueError, match="every native target"):
+        runtime_pins(artifacts)
     del artifacts["linux-arm64"]
     with pytest.raises(ValueError, match="every native target"):
         runtime_pins(artifacts)
@@ -177,7 +167,7 @@ def test_native_compiles_only_once_for_all_harnesses(tmp_path, monkeypatch):
 
     def compiler(source, schedules):
         calls.append((source, schedules))
-        return {"linux-amd64": b"one compilation"}
+        return {target: b"one compilation" for target in NATIVE_TARGETS}
 
     monkeypatch.setattr("buildkit.build.compile_native", compiler)
     output = tmp_path / "output"
@@ -187,7 +177,7 @@ def test_native_compiles_only_once_for_all_harnesses(tmp_path, monkeypatch):
         "codex": "native recurring automation every 1h",
     })]
     for client in ("claude", "copilot", "codex"):
-        assert (output / f"dist/{client}/plugins/nstack/bin/nstack-linux-amd64").read_bytes() == b"one compilation"
+        assert sha256(b"one compilation").hexdigest() in (output / f"dist/{client}/plugins/nstack/bin/nstack").read_text()
 
 
 @pytest.mark.parametrize("directive", ["go 1.27", "go 1.27.1\ngo 1.27.2", "toolchain go1.27.1"])

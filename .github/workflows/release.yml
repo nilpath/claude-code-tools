@@ -297,7 +297,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Verify approval and CI, publish and verify nstack runtimes before readiness and squash
+      - name: Verify approval and CI, squash, then publish the plugin and verify its assets
         env:
           RELEASE_APP_TOKEN: ${{ steps.app.outputs.token }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
